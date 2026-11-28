@@ -1,22 +1,28 @@
-/* ===== Design-Tokens ===== */
+/* ===== Design-Tokens (neutral, passend zum Stundenplan) ===== */
 :root {
-    --bg: #f3f5f9;
+    --bg: #f1f1f3;
     --surface: #ffffff;
-    --surface-2: #f6f8fb;
-    --text: #0f172a;
-    --muted: #5b6b82;
-    --primary: #2563eb;
-    --primary-hover: #1d4ed8;
-    --primary-soft: rgba(37, 99, 235, 0.1);
+    --surface-2: #f6f6f8;
+    --text: #18181b;
+    --muted: #5d6068;
+    --primary: #0277bd;
+    --primary-hover: #01579b;
+    --primary-soft: rgba(2, 119, 189, 0.1);
     --on-primary: #ffffff;
-    --border: #e1e7ef;
+    --border: #e2e2e7;
     --ok-bg: #dcfce7;
     --ok-text: #166534;
     --no-bg: #fee2e2;
     --no-text: #991b1b;
     --warn-bg: #fef2f2;
     --warn-text: #b91c1c;
-    --shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 6px 18px rgba(15, 23, 42, 0.04);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 6px 18px rgba(0, 0, 0, 0.04);
+    --ink: #18181b;
+    --ink-rgb: 24, 24, 27;
+    --ink-on: #ffffff;
+    --tint: 0.1;
+    --tint-hover: 0.17;
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 4.5l4 4 4-4' fill='none' stroke='%235d6068' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     --radius: 14px;
     --radius-sm: 10px;
     color-scheme: light;
@@ -25,43 +31,57 @@
 :root[data-theme="light"] { color-scheme: light; }
 
 :root[data-theme="dark"] {
-    --bg: #0b1120;
-    --surface: #111827;
-    --surface-2: #1e293b;
-    --text: #f1f5f9;
-    --muted: #94a3b8;
-    --primary: #3b82f6;
-    --primary-hover: #60a5fa;
-    --primary-soft: rgba(59, 130, 246, 0.16);
-    --border: #263248;
+    --bg: #121212;
+    --surface: #1a1a1a;
+    --surface-2: #232323;
+    --text: #ececec;
+    --muted: #a3a3a3;
+    --primary: #4fc3f7;
+    --primary-hover: #81d4fa;
+    --primary-soft: rgba(79, 195, 247, 0.16);
+    --on-primary: #04202e;
+    --border: #2f2f2f;
     --ok-bg: rgba(22, 101, 52, 0.35);
     --ok-text: #86efac;
     --no-bg: rgba(153, 27, 27, 0.35);
     --no-text: #fca5a5;
     --warn-bg: rgba(185, 28, 28, 0.22);
     --warn-text: #fca5a5;
-    --shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+    --shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+    --ink: #f4f4f5;
+    --ink-rgb: 244, 244, 245;
+    --ink-on: #121212;
+    --tint: 0.16;
+    --tint-hover: 0.24;
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 4.5l4 4 4-4' fill='none' stroke='%23a3a3a3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     color-scheme: dark;
 }
 
 @media (prefers-color-scheme: dark) {
     :root[data-theme="auto"] {
-        --bg: #0b1120;
-        --surface: #111827;
-        --surface-2: #1e293b;
-        --text: #f1f5f9;
-        --muted: #94a3b8;
-        --primary: #3b82f6;
-        --primary-hover: #60a5fa;
-        --primary-soft: rgba(59, 130, 246, 0.16);
-        --border: #263248;
+        --bg: #121212;
+        --surface: #1a1a1a;
+        --surface-2: #232323;
+        --text: #ececec;
+        --muted: #a3a3a3;
+        --primary: #4fc3f7;
+        --primary-hover: #81d4fa;
+        --primary-soft: rgba(79, 195, 247, 0.16);
+        --on-primary: #04202e;
+        --border: #2f2f2f;
         --ok-bg: rgba(22, 101, 52, 0.35);
         --ok-text: #86efac;
         --no-bg: rgba(153, 27, 27, 0.35);
         --no-text: #fca5a5;
         --warn-bg: rgba(185, 28, 28, 0.22);
         --warn-text: #fca5a5;
-        --shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+        --shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+        --ink: #f4f4f5;
+        --ink-rgb: 244, 244, 245;
+        --ink-on: #121212;
+        --tint: 0.16;
+        --tint-hover: 0.24;
+        --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 4.5l4 4 4-4' fill='none' stroke='%23a3a3a3' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
         color-scheme: dark;
     }
 }
@@ -86,7 +106,7 @@ body {
 body:has(dialog[open]) { overflow: hidden; }
 
 h1, h2, h3, .hero-value, .subject-avg-num, .key-grade {
-    font-family: "Plus Jakarta Sans", "Inter", sans-serif;
+    font-family: "Rubik", "Inter", sans-serif;
 }
 h2, h3 { margin: 0; }
 
@@ -145,9 +165,9 @@ input:focus-visible, select:focus-visible { outline: none; }
 .brand-mark, .auth-logo {
     display: grid;
     place-items: center;
-    background: linear-gradient(135deg, #2563eb, #4f46e5);
-    color: #fff;
-    font-family: "Plus Jakarta Sans", sans-serif;
+    background: var(--primary);
+    color: var(--on-primary);
+    font-family: "Rubik", sans-serif;
     font-weight: 800;
 }
 .brand-mark { width: 34px; height: 34px; border-radius: 10px; font-size: 1.1rem; flex-shrink: 0; }
@@ -438,14 +458,14 @@ input[aria-invalid="true"] { border-color: var(--warn-text); box-shadow: 0 0 0 3
 
 .subject-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .subject-name {
-    font-family: "Plus Jakarta Sans", "Inter", sans-serif;
+    font-family: "Rubik", "Inter", sans-serif;
     font-size: 1.02rem;
     font-weight: 700;
     overflow-wrap: anywhere;
 }
 .subject-sub { font-size: 0.74rem; color: var(--muted); }
 .subject-avg-num {
-    font-family: "Plus Jakarta Sans", "Inter", sans-serif;
+    font-family: "Rubik", "Inter", sans-serif;
     font-size: 1.4rem;
     font-weight: 800;
     color: var(--primary);
@@ -577,17 +597,6 @@ dialog.sheet::backdrop { background: rgba(15, 23, 42, 0.55); }
 }
 .preset-card:hover:not(:disabled) { border-color: var(--primary); background: var(--primary-soft); }
 .preset-card.is-added { opacity: 0.55; cursor: default; }
-.preset-icon {
-    min-width: 30px; height: 30px;
-    padding: 0 4px;
-    display: grid;
-    place-items: center;
-    border-radius: 8px;
-    background: var(--primary-soft);
-    color: var(--primary);
-    font-size: 0.78rem;
-    font-weight: 800;
-}
 .preset-text { display: flex; flex-direction: column; min-width: 0; }
 .preset-title { font-size: 0.85rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preset-ratio { font-size: 0.7rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -849,3 +858,107 @@ tbody tr:last-child td { border-bottom: none; }
 .upd-change b { color: var(--primary); }
 .sheet-actions { display: flex; gap: 8px; margin-top: 16px; }
 .sheet-actions .btn { flex: 1; }
+
+/* ===== Farben & Icons der Fächer ===== */
+.sc-auto { --sc: var(--ink); --sc-rgb: var(--ink-rgb); --sc-on: var(--ink-on); }
+
+.subj-badge {
+    width: 38px; height: 38px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 11px;
+    background: var(--sc, var(--primary));
+    color: var(--sc-on, var(--on-primary));
+    font-family: "Rubik", "Inter", sans-serif;
+    font-weight: 700;
+    font-size: 0.95rem;
+    line-height: 1;
+}
+.subj-badge svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.subj-badge .len2 { font-size: 0.85rem; }
+.subj-badge .len3 { font-size: 0.7rem; }
+
+.subject-card { border-left: 4px solid var(--sc, var(--border)); }
+.subject-card .subject-toggle { background: rgba(var(--sc-rgb, 128, 128, 128), var(--tint)); }
+.subject-card .subject-toggle:hover { background: rgba(var(--sc-rgb, 128, 128, 128), var(--tint-hover)); }
+
+/* Auswahl Farbe + Icon */
+.style-picker { display: grid; gap: 12px; }
+.style-preview { display: flex; align-items: center; gap: 10px; }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; }
+.swatch {
+    position: relative;
+    width: 34px; height: 34px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid rgba(128, 128, 128, 0.35);
+    border-radius: 50%;
+    background: var(--sw);
+    cursor: pointer;
+    overflow: hidden;
+}
+.swatch[aria-pressed="true"], .swatch.is-selected { outline: 2px solid var(--text); outline-offset: 2px; }
+.swatch-auto { background: linear-gradient(135deg, #111 50%, #fff 50%); }
+.swatch-custom { background: conic-gradient(#ff5252, #ffd740, #8bc34a, #03a9f4, #7c4dff, #e040fb, #ff5252); display: block; }
+.swatch-custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.swatch-custom:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+.icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 6px; }
+.icon-opt {
+    height: 42px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    border-radius: 10px;
+    cursor: pointer;
+}
+.icon-opt svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.icon-opt:hover { border-color: var(--primary); }
+.icon-opt[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
+.icon-text-field { margin-bottom: 0; }
+.icon-text { max-width: 140px; text-align: center; }
+
+/* ===== Auswahlfelder im gleichen Design ===== */
+select {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 36px;
+    background-color: var(--surface-2);
+    background-image: var(--chevron);
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    background-size: 12px 12px;
+    color: var(--text);
+    font-family: inherit;
+    cursor: pointer;
+}
+select option { background: var(--surface); color: var(--text); font-family: inherit; }
+
+/* Moderne Browser (Chrome/Edge): auch die aufklappende Liste im App-Design */
+@supports (appearance: base-select) {
+    select, ::picker(select) { appearance: base-select; }
+    select { background-image: none; padding-right: 10px; }
+    select::picker-icon { color: var(--muted); transition: rotate 0.15s ease; }
+    select:open::picker-icon { rotate: 180deg; }
+    ::picker(select) {
+        padding: 4px;
+        background: var(--surface);
+        color: var(--text);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+        font-family: inherit;
+    }
+    select option {
+        padding: 10px 12px;
+        border-radius: 8px;
+        font-family: inherit;
+        font-size: 0.95rem;
+    }
+    select option:hover, select option:focus-visible { background: var(--primary-soft); }
+    select option:checked { font-weight: 700; color: var(--primary); }
+    select option::checkmark { color: var(--primary); }
+}
