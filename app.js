@@ -38,7 +38,10 @@ function uid() { return Date.now() * 1000 + (uidSeq++ % 1000); }
 // factors:         Standard-Faktor je Notenart (gilt für NEUE Noten in neu angelegten Fächern)
 //   Hauptfach: sa = Schulaufgabe, schr = klein schriftlich, muend = klein mündlich
 //   Nebenfach: gross = großer LN, schr = klein schriftlich, muend = klein mündlich
+// color:           Farbe als Hex ("#ff5252") oder "auto" (schwarz im hellen, weiß im dunklen Design)
+// icon:            Name eines Standard-Icons (siehe ICONS unten) ODER 1–3 Zeichen als Kürzel
 // Bereits angelegte Fächer ändern sich nicht automatisch: im Fach auf "Fach aktualisieren" tippen.
+// Farbe und Icon eines Fachs kannst du jederzeit in den Fach-Einstellungen ändern.
 // =====================================================================
 const F_HAUPT = { sa: 1, schr: 1, muend: 1 };
 const F_NEBEN = { gross: 2, schr: 2, muend: 1 };          // schriftlich zählt wie groß
@@ -47,23 +50,168 @@ const F_ALLE_EINS = { gross: 1, schr: 1, muend: 1 };
 const F_SINGLE = { note: 1 };
 
 const SUBJECT_PRESETS = [
-    { key: "religion", name: "Religion", type: "neben", factors: F_NEBEN, icon: "R" },
-    { key: "deutsch", name: "Deutsch", type: "haupt", ratio: "2:1", factors: F_HAUPT, icon: "D" },
-    { key: "englisch", name: "Englisch", type: "haupt", ratio: "2:1", factors: F_HAUPT, icon: "E" },
-    { key: "franzoesisch", name: "Französisch", type: "haupt", ratio: "2:1", factors: F_HAUPT, icon: "F" },
-    { key: "mathe", name: "Mathe", type: "haupt", ratio: "2:1", factors: F_HAUPT, icon: "M" },
-    { key: "informatik", name: "Informatik", type: "neben", factors: F_NEBEN_GLEICH, icon: "I" },
-    { key: "physik", name: "Physik", type: "haupt", ratio: "1:1", factors: F_HAUPT, icon: "P" },
-    { key: "chemie", name: "Chemie", type: "haupt", ratio: "1:1", factors: F_HAUPT, icon: "C" },
-    { key: "biologie", name: "Biologie", type: "neben", factors: F_NEBEN, icon: "B" },
-    { key: "geschichte", name: "Geschichte", type: "neben", factors: F_NEBEN, icon: "G" },
-    { key: "geographie", name: "Geographie", type: "neben", factors: F_NEBEN, icon: "Geo" },
-    { key: "wr", name: "Wirtschaft und Recht", type: "neben", factors: F_NEBEN_GLEICH, icon: "WR" },
-    { key: "pug", name: "Politik und Gesellschaft", type: "neben", factors: F_NEBEN, icon: "PG" },
-    { key: "kunst", name: "Kunst", type: "neben", factors: F_ALLE_EINS, icon: "K" },
-    { key: "musik", name: "Musik", type: "neben", factors: F_NEBEN, icon: "Mu" },
-    { key: "sport", name: "Sport", type: "neben", single: true, notAdvancement: true, factors: F_SINGLE, icon: "S" }
+    { key: "religion", name: "Religion", type: "neben", factors: F_NEBEN, color: "#e040fb", icon: "cross" },
+    { key: "deutsch", name: "Deutsch", type: "haupt", ratio: "2:1", factors: F_HAUPT, color: "#ff5252", icon: "book" },
+    { key: "englisch", name: "Englisch", type: "haupt", ratio: "2:1", factors: F_HAUPT, color: "#8bc34a", icon: "bubble" },
+    { key: "franzoesisch", name: "Französisch", type: "haupt", ratio: "2:1", factors: F_HAUPT, color: "#ffd740", icon: "tower" },
+    { key: "mathe", name: "Mathe", type: "haupt", ratio: "2:1", factors: F_HAUPT, color: "#3f51b5", icon: "calc" },
+    { key: "informatik", name: "Informatik", type: "neben", factors: F_NEBEN_GLEICH, color: "#616161", icon: "code" },
+    { key: "physik", name: "Physik", type: "haupt", ratio: "1:1", factors: F_HAUPT, color: "#03a9f4", icon: "atom" },
+    { key: "chemie", name: "Chemie", type: "haupt", ratio: "1:1", factors: F_HAUPT, color: "#ff4081", icon: "flask" },
+    { key: "biologie", name: "Biologie", type: "neben", factors: F_NEBEN, color: "#2e7d32", icon: "leaf" },
+    { key: "geschichte", name: "Geschichte", type: "neben", factors: F_NEBEN, color: "#ffab40", icon: "landmark" },
+    { key: "geographie", name: "Geographie", type: "neben", factors: F_NEBEN, color: "#795548", icon: "mountain" },
+    { key: "wr", name: "Wirtschaft und Recht", type: "neben", factors: F_NEBEN_GLEICH, color: "#1de9b6", icon: "scales" },
+    { key: "pug", name: "Politik und Gesellschaft", type: "neben", factors: F_NEBEN, color: "#ffab40", icon: "people" },
+    { key: "kunst", name: "Kunst", type: "neben", factors: F_ALLE_EINS, color: "#7c4dff", icon: "palette" },
+    { key: "musik", name: "Musik", type: "neben", factors: F_NEBEN, color: "#9e9e9e", icon: "music" },
+    { key: "sport", name: "Sport", type: "neben", single: true, notAdvancement: true, factors: F_SINGLE, color: "auto", icon: "ball" }
 ];
+
+// ===== Icons (einfache Linien-Icons, 24×24) =====
+const ICONS = {
+    book:     { label: "Buch", svg: '<path d="M12 6.5C10 5 7 4.5 4 5v13c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V5c-3-.5-6 0-8 1.5z"/><path d="M12 6.5v13"/>' },
+    bubble:   { label: "Sprechblase", svg: '<path d="M4 5h16v11h-9l-5 4v-4H4z"/>' },
+    tower:    { label: "Turm", svg: '<path d="M12 3v3"/><path d="M9.5 21L11 6h2l1.5 15"/><path d="M8.5 14h7"/><path d="M10.3 10h3.4"/><path d="M6.5 21h11"/>' },
+    calc:     { label: "Rechnen", svg: '<path d="M4 7h6M7 4v6"/><path d="M14 7h6"/><path d="M4.5 15.5l5 5M9.5 15.5l-5 5"/><path d="M14 16h6M14 20h6"/>' },
+    code:     { label: "Code", svg: '<path d="M8 8l-4 4 4 4"/><path d="M16 8l4 4-4 4"/><path d="M13.5 6l-3 12"/>' },
+    atom:     { label: "Atom", svg: '<circle cx="12" cy="12" r="1.4"/><ellipse cx="12" cy="12" rx="9" ry="3.6"/><ellipse cx="12" cy="12" rx="9" ry="3.6" transform="rotate(60 12 12)"/><ellipse cx="12" cy="12" rx="9" ry="3.6" transform="rotate(120 12 12)"/>' },
+    flask:    { label: "Kolben", svg: '<path d="M9 3h6"/><path d="M10 3v6L4.8 18.2A2 2 0 0 0 6.5 21h11a2 2 0 0 0 1.7-2.8L14 9V3"/><path d="M7.2 15h9.6"/>' },
+    leaf:     { label: "Blatt", svg: '<path d="M5 19c0-8.5 5-14 14-14 0 9-5.5 14-14 14z"/><path d="M5 19l8-8"/>' },
+    landmark: { label: "Gebäude", svg: '<path d="M3 9l9-5 9 5z"/><path d="M5.5 11v7M9.8 11v7M14.2 11v7M18.5 11v7"/><path d="M3 20.5h18"/>' },
+    mountain: { label: "Berge", svg: '<path d="M2.5 19.5l6-11 4.2 6.5 2.3-3.5 6.5 8z"/>' },
+    scales:   { label: "Waage", svg: '<path d="M12 4v16"/><path d="M8 20h8"/><path d="M5 7h14"/><path d="M5 7l-3 7h6z"/><path d="M19 7l-3 7h6z"/>' },
+    people:   { label: "Personen", svg: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.6 2.7-6 6-6s6 2.4 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 14.2c2.8.3 4.5 2.4 4.5 5.3"/>' },
+    palette:  { label: "Palette", svg: '<path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-2 0-1.5-1-1.8-1-3 0-1.2 1-2 2.3-2H17a4 4 0 0 0 4-4c0-4-4-7-9-7z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10.5" cy="7" r="1"/><circle cx="15.5" cy="7.5" r="1"/>' },
+    music:    { label: "Note", svg: '<path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>' },
+    ball:     { label: "Ball", svg: '<circle cx="12" cy="12" r="9"/><path d="M12 8l3.5 2.6-1.3 4.1H9.8l-1.3-4.1z"/><path d="M12 3v5M15.5 10.6L20.3 9M14.2 14.7l2.8 3.9M9.8 14.7l-2.8 3.9M8.5 10.6L3.7 9"/>' },
+    cross:    { label: "Kreuz", svg: '<path d="M12 3v18"/><path d="M7 8.5h10"/>' },
+    globe:    { label: "Globus", svg: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c3.2 3 3.2 15 0 18M12 3c-3.2 3-3.2 15 0 18"/>' },
+    pencil:   { label: "Stift", svg: '<path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/><path d="M14.5 6.5l3 3"/>' },
+    star:     { label: "Stern", svg: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 17l-5.2 2.7 1-5.9L3.5 9.7l5.9-.8z"/>' },
+    heart:    { label: "Herz", svg: '<path d="M12 20s-8-4.6-8-10.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8 2.5C20 15.4 12 20 12 20z"/>' },
+    bulb:     { label: "Glühbirne", svg: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.7.6 1 1.3 1 2.1h5c0-.8.3-1.5 1-2.1A6 6 0 0 0 12 3z"/>' }
+};
+
+// ===== Standard-Farben (aus deinem Stundenplan) =====
+const COLOR_SWATCHES = [
+    ["#ff5252", "Rot"], ["#ff4081", "Pink"], ["#ffab40", "Orange"], ["#ffd740", "Gelb"],
+    ["#8bc34a", "Hellgrün"], ["#2e7d32", "Dunkelgrün"], ["#1de9b6", "Türkis"], ["#03a9f4", "Hellblau"],
+    ["#3f51b5", "Indigo"], ["#7c4dff", "Violett"], ["#e040fb", "Magenta"], ["#795548", "Braun"],
+    ["#9e9e9e", "Grau"], ["#616161", "Dunkelgrau"]
+];
+const DEFAULT_NEW_COLOR = "#03a9f4";
+
+const hasIcon = (k) => Object.prototype.hasOwnProperty.call(ICONS, k);
+const validColor = (c) => c === "auto" || (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c));
+const normColor = (c) => (c === "auto" ? "auto" : String(c).toLowerCase());
+const validIcon = (i) => typeof i === "string" && (hasIcon(i.trim()) || (i.trim().length > 0 && [...i.trim()].length <= 3));
+const defaultIconFor = (name) => (String(name || "").trim().charAt(0).toUpperCase() || "?");
+
+function colorFromName(name) {
+    let h = 0;
+    for (const ch of String(name)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return COLOR_SWATCHES[h % COLOR_SWATCHES.length][0];
+}
+
+function hexToRgb(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+// Schwarz oder Weiß für Symbole auf farbigem Grund, je nachdem was besser lesbar ist
+function onColor(hex) {
+    const [r, g, b] = hexToRgb(hex).map(v => {
+        v /= 255;
+        return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return (1.05 / (L + 0.05)) >= ((L + 0.05) / 0.0533) ? "#ffffff" : "#0b0b0b";
+}
+
+function scClass(color) { return color === "auto" ? " sc-auto" : ""; }
+
+function scStyle(color) {
+    if (color === "auto") return "";
+    const hex = validColor(color) ? normColor(color) : DEFAULT_NEW_COLOR;
+    const [r, g, b] = hexToRgb(hex);
+    return `--sc:${hex};--sc-rgb:${r},${g},${b};--sc-on:${onColor(hex)}`;
+}
+
+function iconHtml(icon, name) {
+    if (hasIcon(icon)) return `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon].svg}</svg>`;
+    const t = String(icon || defaultIconFor(name));
+    return `<span class="badge-text len${Math.min(3, [...t].length)}">${esc(t)}</span>`;
+}
+
+// Auswahl für Farbe + Icon. target = Fach-ID oder "new" (Dialog "Eigenes Fach")
+function stylePickerHtml(target, color, icon, name) {
+    const t = typeof target === "number" ? String(target) : `'${target}'`;
+    const col = validColor(color) ? normColor(color) : DEFAULT_NEW_COLOR;
+    const isSwatch = col === "auto" || COLOR_SWATCHES.some(([hex]) => hex === col);
+    const iconVal = validIcon(icon) ? String(icon).trim() : "";
+    const shown = iconVal || defaultIconFor(name);
+
+    const swatches = COLOR_SWATCHES.map(([hex, label]) =>
+        `<button type="button" class="swatch" style="--sw:${hex}" aria-pressed="${col === hex}" aria-label="${label}" onclick="pickColor(${t}, '${hex}')"></button>`
+    ).join("");
+    const iconBtns = Object.entries(ICONS).map(([key, v]) =>
+        `<button type="button" class="icon-opt" aria-pressed="${iconVal === key}" aria-label="${v.label}" onclick="pickIcon(${t}, '${key}')"><svg viewBox="0 0 24 24" aria-hidden="true">${v.svg}</svg></button>`
+    ).join("");
+
+    return `
+        <div class="style-picker">
+            <div class="style-preview">
+                <span class="subj-badge${scClass(col)}" style="${scStyle(col)}" aria-hidden="true">${iconHtml(shown, name)}</span>
+                <span class="hint">Vorschau</span>
+            </div>
+            <div class="swatches" role="group" aria-label="Farbe wählen">
+                ${swatches}
+                <button type="button" class="swatch swatch-auto" aria-pressed="${col === "auto"}" aria-label="Automatisch: schwarz im hellen, weiß im dunklen Design" onclick="pickColor(${t}, 'auto')"></button>
+                <label class="swatch swatch-custom${isSwatch ? "" : " is-selected"}">
+                    <span class="sr-only">Eigene Farbe wählen</span>
+                    <input type="color" value="${col === "auto" ? DEFAULT_NEW_COLOR : col}" onchange="pickColor(${t}, this.value)">
+                </label>
+            </div>
+            <div class="icon-grid" role="group" aria-label="Icon wählen">${iconBtns}</div>
+            <div class="field icon-text-field">
+                <label for="iconText-${target}">Oder eigenes Kürzel (bis 3 Zeichen)</label>
+                <input type="text" id="iconText-${target}" class="icon-text" maxlength="3" autocomplete="off" value="${hasIcon(iconVal) ? "" : esc(iconVal)}" onchange="pickIcon(${t}, this.value)">
+            </div>
+        </div>`;
+}
+
+let newSubColor = DEFAULT_NEW_COLOR;
+let newSubIcon = "";
+
+function renderNewSubPickers() {
+    const el = document.getElementById("newSubStyle");
+    if (!el) return;
+    const name = document.getElementById("newSubName").value;
+    el.innerHTML = stylePickerHtml("new", newSubColor, newSubIcon, name);
+}
+
+function pickColor(target, color) {
+    if (!validColor(color)) return;
+    const c = normColor(color);
+    if (target === "new") { newSubColor = c; renderNewSubPickers(); return; }
+    const sub = subjects.find(s => s.id === target);
+    if (!sub) return;
+    sub.color = c;
+    saveSubjects();
+    renderSubjects();
+}
+
+function pickIcon(target, icon) {
+    const v = String(icon ?? "").trim();
+    const ok = validIcon(v);
+    if (target === "new") { newSubIcon = ok ? v : ""; renderNewSubPickers(); return; }
+    const sub = subjects.find(s => s.id === target);
+    if (!sub) return;
+    sub.icon = ok ? v : defaultIconFor(sub.name);
+    saveSubjects();
+    renderSubjects();
+}
 
 function presetLabel(p) {
     return (p.type === "haupt" ? `Hauptfach · ${p.ratio}` : "Nebenfach") + (p.notAdvancement ? " · Kein Vorrückungsfach" : "");
@@ -328,7 +476,7 @@ function updateThemeBtn(mode) {
     });
     const dark = mode === "dark" || (mode === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", dark ? "#111827" : "#ffffff");
+    if (meta) meta.setAttribute("content", dark ? "#1a1a1a" : "#ffffff");
 }
 
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
@@ -474,9 +622,16 @@ function normalizeSubjects(list) {
         const byName = SUBJECT_PRESETS.find(p => p.name.toLowerCase() === nameKey);
         const preset = (typeof s.preset === "string" && s.preset) ? s.preset : (byName ? byName.key : undefined);
 
+        const presetObj = preset ? SUBJECT_PRESETS.find(p => p.key === preset) : null;
+        const nm = String(s.name ?? "Fach");
+        const color = validColor(s.color) ? normColor(s.color) : (presetObj ? presetObj.color : colorFromName(nm));
+        const icon = validIcon(s.icon) ? String(s.icon).trim() : (presetObj ? presetObj.icon : defaultIconFor(nm));
+
         const out = {
             id: s.id ?? uid(),
-            name: String(s.name ?? "Fach"),
+            name: nm,
+            color,
+            icon,
             type,
             single,
             ratio: s.ratio === "2:1" ? "2:1" : "1:1",
@@ -516,7 +671,7 @@ function renderPresets() {
         const added = have.has(p.name.toLowerCase());
         return `
             <button type="button" class="preset-card${added ? " is-added" : ""}" ${added ? "disabled" : ""} onclick="addFromPreset(${idx})">
-                <span class="preset-icon" aria-hidden="true">${esc(p.icon)}</span>
+                <span class="subj-badge${scClass(p.color)}" style="${scStyle(p.color)}" aria-hidden="true">${iconHtml(p.icon, p.name)}</span>
                 <span class="preset-text">
                     <span class="preset-title">${esc(p.name)}</span>
                     <span class="preset-ratio">${esc(presetLabel(p))}</span>
@@ -535,6 +690,8 @@ function addFromPreset(idx) {
         name: p.name,
         preset: p.key,
         schema: SCHEMA,
+        color: p.color,
+        icon: p.icon,
         type: p.type,
         single: !!p.single,
         ratio: p.type === "haupt" ? (p.ratio || "2:1") : "1:1",
@@ -566,6 +723,8 @@ function addSubject() {
     const newSub = {
         id: uid(),
         schema: SCHEMA,
+        color: newSubColor,
+        icon: newSubIcon || defaultIconFor(name),
         name,
         type,
         ratio: type === "haupt" ? ratio : "1:1",
@@ -580,6 +739,9 @@ function addSubject() {
     nameInput.value = "";
     document.getElementById("newSubNotAdv").checked = false;
     document.getElementById("newSubSingle").checked = false;
+    newSubIcon = "";
+    newSubColor = DEFAULT_NEW_COLOR;
+    renderNewSubPickers();
     saveSubjects();
     renderSubjects();
     closeDialog("addSubjectDialog");
@@ -1004,9 +1166,10 @@ function renderSubjects() {
             ].filter(Boolean).join(" · ");
 
             return `
-                <article class="subject-card${isOpen ? " is-open" : ""}" id="subj-${sub.id}">
+                <article class="subject-card${isOpen ? " is-open" : ""}${scClass(sub.color)}" id="subj-${sub.id}" style="${scStyle(sub.color)}">
                     <h3 class="subject-head">
                         <button type="button" class="subject-toggle" aria-expanded="${isOpen}" aria-controls="subj-body-${sub.id}" onclick="toggleSubject(${sub.id})">
+                            <span class="subj-badge" aria-hidden="true">${iconHtml(sub.icon, sub.name)}</span>
                             <span class="subject-info">
                                 <span class="subject-name">${esc(sub.name)}</span>
                                 <span class="subject-sub">${esc(subLine)}${hasUpd ? ` <span class="update-badge">Update</span>` : ""}</span>
@@ -1041,6 +1204,10 @@ function renderSubjects() {
                         <details class="panel subject-settings" ${openWeightPanels.has(sub.id) ? "open" : ""} ontoggle="rememberPanel(${sub.id}, this)">
                             <summary>Einstellungen</summary>
                             <div class="panel-body">
+                                <div class="setting-row">
+                                    <span class="setting-label">Aussehen</span>
+                                    ${stylePickerHtml(sub.id, sub.color, sub.icon, sub.name)}
+                                </div>
                                 ${preset ? `
                                     <div class="setting-row">
                                         <span class="setting-label">Vorlage</span>
@@ -1715,6 +1882,7 @@ function renderArchive() {
 // --- START ---
 initTheme();
 toggleNewSubDefaults();
+renderNewSubPickers();
 renderPresets();
 loadSubjects();
 renderSubjects();
