@@ -1,7 +1,7 @@
 {
   "id": "notenapp",
-  "name": "NotenApp",
-  "short_name": "NotenApp",
+  "name": "Notenblick",
+  "short_name": "Notenblick",
   "lang": "de",
   "start_url": "./index.html",
   "scope": "./",
