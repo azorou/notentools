@@ -4,11 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#ffffff">
-    <meta name="description" content="NotenApp: Notenschnitt, Notenverteilung und Punkteschlüssel.">
+    <meta name="description" content="Notenblick: Notenschnitt, Notenverteilung und Punkteschlüssel.">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-title" content="NotenApp">
-    <title>NotenApp</title>
+    <meta name="apple-mobile-web-app-title" content="Notenblick">
+    <title>Notenblick</title>
     <link rel="icon" type="image/png" href="icons/icon-192.png">
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -25,8 +25,8 @@
 <!-- ANMELDUNG -->
 <div id="authScreen" class="auth-screen">
     <div class="auth-card">
-        <div class="auth-logo" aria-hidden="true">N</div>
-        <h1 class="app-title auth-title">NotenApp</h1>
+        <img class="auth-icon" id="authIcon" src="icons/icon-192.png" alt="" width="64" height="64">
+        <h1 class="app-title auth-title">Notenblick</h1>
         <p class="app-sub auth-sub">Schnitt, Verteilung &amp; Punkteschlüssel</p>
 
         <div class="seg seg-full" role="group" aria-label="Anmelden oder registrieren">
@@ -54,9 +54,9 @@
 <div id="appShell" class="app-shell" style="display:none;">
     <header class="topbar">
         <div class="brand">
-            <span class="brand-mark" aria-hidden="true">N</span>
+            <img class="brand-icon" id="brandIcon" src="icons/icon-192.png" alt="" width="36" height="36">
             <div>
-                <h1 class="app-title">NotenApp</h1>
+                <h1 class="app-title">Notenblick</h1>
                 <p class="app-sub" id="userBadge">Angemeldet</p>
             </div>
         </div>
@@ -69,6 +69,12 @@
 
         <!-- TAB 1: FÄCHER -->
         <section id="view-subjects" class="tab-view active" aria-labelledby="h-subjects">
+            <div class="seg seg-full half-seg" role="group" aria-label="Zeitraum">
+                <button type="button" class="seg-btn active" data-half="1" aria-pressed="true" onclick="setHalf('1')">1. Halbjahr</button>
+                <button type="button" class="seg-btn" data-half="2" aria-pressed="false" onclick="setHalf('2')">2. Halbjahr</button>
+                <button type="button" class="seg-btn" data-half="all" aria-pressed="false" onclick="setHalf('all')">Ganzjahr</button>
+            </div>
+
             <div class="hero-summary">
                 <div class="hero-metric">
                     <span class="hero-label">Gesamtschnitt</span>
@@ -97,6 +103,7 @@
                         <option value="best">Beste zuerst</option>
                         <option value="worst">Schlechteste zuerst</option>
                         <option value="haupt">Hauptfächer zuerst</option>
+                        <option value="color">Farbe</option>
                     </select>
                 </div>
                 <button type="button" class="btn btn-sm" id="toggleAllBtn" onclick="toggleAllSubjects()">Alle aufklappen</button>
@@ -317,7 +324,10 @@
             </div>
             <div class="field">
                 <span class="setting-label">Aussehen</span>
-                <div id="newSubStyle"></div>
+                <div class="appearance-row">
+                    <span id="newSubBadge" class="subj-badge" aria-hidden="true"></span>
+                    <button type="button" class="btn btn-sm" onclick="openAppearance('new')">Farbe &amp; Icon wählen</button>
+                </div>
             </div>
             <button type="submit" class="btn btn-primary btn-block">Fach anlegen</button>
         </form>
@@ -346,12 +356,60 @@
         </div>
 
         <div class="menu-group">
+            <span class="setting-label" id="vibeLabel">Farbintensität</span>
+            <div class="seg seg-full" role="group" aria-labelledby="vibeLabel">
+                <button type="button" class="seg-btn active" data-vibe-opt="vivid" aria-pressed="true" onclick="setVibe('vivid')">Lebhaft</button>
+                <button type="button" class="seg-btn" data-vibe-opt="soft" aria-pressed="false" onclick="setVibe('soft')">Dezent</button>
+            </div>
+            <p class="hint">Die Grundfarben deiner Fächer bleiben gleich, nur die Stärke ändert sich.</p>
+        </div>
+
+        <div class="menu-group">
+            <span class="setting-label">App-Icon</span>
+            <div class="appearance-row">
+                <img id="menuIconPreview" class="menu-icon" src="icons/icon-192.png" alt="" width="44" height="44">
+                <button type="button" class="btn btn-sm" onclick="openIconDialog()">Design wählen</button>
+            </div>
+        </div>
+
+        <div class="menu-group">
             <span class="setting-label">App</span>
             <button type="button" class="btn btn-block" id="installBtn" style="display:none;">App installieren</button>
             <p class="hint">iPhone/iPad: Teilen → „Zum Home-Bildschirm“.</p>
         </div>
 
         <button type="button" class="btn btn-danger btn-block" onclick="handleLogout()">Abmelden</button>
+    </div>
+</dialog>
+
+<!-- DIALOG: FARBE & ICON -->
+<dialog id="appearanceDialog" class="sheet" aria-labelledby="apTitle">
+    <div class="sheet-body">
+        <div class="sheet-head">
+            <h2 id="apTitle">Farbe &amp; Icon</h2>
+            <button type="button" class="icon-btn" onclick="closeDialog('appearanceDialog')" aria-label="Schließen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+        </div>
+        <div id="appearanceBody"></div>
+        <div class="sheet-actions">
+            <button type="button" class="btn" onclick="closeDialog('appearanceDialog')">Abbrechen</button>
+            <button type="button" class="btn btn-primary" onclick="apApply()">Übernehmen</button>
+        </div>
+    </div>
+</dialog>
+
+<!-- DIALOG: APP-ICON -->
+<dialog id="iconDialog" class="sheet" aria-labelledby="iconTitle">
+    <div class="sheet-body">
+        <div class="sheet-head">
+            <h2 id="iconTitle">App-Icon</h2>
+            <button type="button" class="icon-btn" onclick="closeDialog('iconDialog')" aria-label="Schließen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+        </div>
+        <div id="iconBody"></div>
+        <p class="hint" style="margin-top:14px;">Das Icon gilt in der App, im Browser-Tab und für neue Installationen. Eine bereits installierte App behält ihr Symbol oft, bis du sie neu installierst.</p>
     </div>
 </dialog>
 
