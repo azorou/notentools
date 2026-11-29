@@ -50,7 +50,8 @@ const F_ALLE_EINS = { gross: 1, schr: 1, muend: 1 };
 const F_SINGLE = { note: 1 };
 
 const SUBJECT_PRESETS = [
-    { key: "religion", name: "Religion", type: "neben", factors: F_NEBEN, color: "#e040fb", icon: "cross" },
+    { key: "religion", name: "Religion", type: "neben", factors: F_NEBEN, color: "#b39ddb", icon: "cross" },
+    { key: "ethik", name: "Ethik", type: "neben", factors: F_NEBEN, color: "#b39ddb", icon: "bulb" },
     { key: "deutsch", name: "Deutsch", type: "haupt", ratio: "2:1", factors: F_HAUPT, color: "#ff5252", icon: "book" },
     { key: "englisch", name: "Englisch", type: "haupt", ratio: "2:1", factors: F_HAUPT, color: "#8bc34a", icon: "bubble" },
     { key: "franzoesisch", name: "Französisch", type: "haupt", ratio: "2:1", factors: F_HAUPT, color: "#ffd740", icon: "tower" },
@@ -97,7 +98,7 @@ const ICONS = {
 const COLOR_SWATCHES = [
     ["#ff5252", "Rot"], ["#ff4081", "Pink"], ["#ffab40", "Orange"], ["#ffd740", "Gelb"],
     ["#8bc34a", "Hellgrün"], ["#2e7d32", "Dunkelgrün"], ["#1de9b6", "Türkis"], ["#03a9f4", "Hellblau"],
-    ["#3f51b5", "Indigo"], ["#7c4dff", "Violett"], ["#e040fb", "Magenta"], ["#795548", "Braun"],
+    ["#3f51b5", "Indigo"], ["#7c4dff", "Violett"], ["#b39ddb", "Lavendel"], ["#e040fb", "Magenta"], ["#795548", "Braun"],
     ["#9e9e9e", "Grau"], ["#616161", "Dunkelgrau"]
 ];
 const DEFAULT_NEW_COLOR = "#03a9f4";
@@ -133,7 +134,7 @@ function scClass(color) { return color === "auto" ? " sc-auto" : ""; }
 
 function scStyle(color) {
     if (color === "auto") return "";
-    const hex = validColor(color) ? normColor(color) : DEFAULT_NEW_COLOR;
+    const hex = displayColor(validColor(color) ? normColor(color) : DEFAULT_NEW_COLOR);
     const [r, g, b] = hexToRgb(hex);
     return `--sc:${hex};--sc-rgb:${r},${g},${b};--sc-on:${onColor(hex)}`;
 }
@@ -144,73 +145,411 @@ function iconHtml(icon, name) {
     return `<span class="badge-text len${Math.min(3, [...t].length)}">${esc(t)}</span>`;
 }
 
-// Auswahl für Farbe + Icon. target = Fach-ID oder "new" (Dialog "Eigenes Fach")
-function stylePickerHtml(target, color, icon, name) {
-    const t = typeof target === "number" ? String(target) : `'${target}'`;
-    const col = validColor(color) ? normColor(color) : DEFAULT_NEW_COLOR;
-    const isSwatch = col === "auto" || COLOR_SWATCHES.some(([hex]) => hex === col);
-    const iconVal = validIcon(icon) ? String(icon).trim() : "";
-    const shown = iconVal || defaultIconFor(name);
+const APP_NAME = "Notenblick";
+const LEGACY_COLORS = { religion: ["#e040fb"], ethik: ["#e040fb"] };
 
-    const swatches = COLOR_SWATCHES.map(([hex, label]) =>
-        `<button type="button" class="swatch" style="--sw:${hex}" aria-pressed="${col === hex}" aria-label="${label}" onclick="pickColor(${t}, '${hex}')"></button>`
-    ).join("");
-    const iconBtns = Object.entries(ICONS).map(([key, v]) =>
-        `<button type="button" class="icon-opt" aria-pressed="${iconVal === key}" aria-label="${v.label}" onclick="pickIcon(${t}, '${key}')"><svg viewBox="0 0 24 24" aria-hidden="true">${v.svg}</svg></button>`
-    ).join("");
+// ===== Farbintensität: "Lebhaft" (Originalfarben) oder "Dezent" (ruhiger, gleiche Grundfarben) =====
+const VIBE_KEY = "notenapp_vibe_v1";
+let vibe = localStorage.getItem(VIBE_KEY) === "soft" ? "soft" : "vivid";
 
-    return `
-        <div class="style-picker">
-            <div class="style-preview">
-                <span class="subj-badge${scClass(col)}" style="${scStyle(col)}" aria-hidden="true">${iconHtml(shown, name)}</span>
-                <span class="hint">Vorschau</span>
-            </div>
-            <div class="swatches" role="group" aria-label="Farbe wählen">
-                ${swatches}
-                <button type="button" class="swatch swatch-auto" aria-pressed="${col === "auto"}" aria-label="Automatisch: schwarz im hellen, weiß im dunklen Design" onclick="pickColor(${t}, 'auto')"></button>
-                <label class="swatch swatch-custom${isSwatch ? "" : " is-selected"}">
-                    <span class="sr-only">Eigene Farbe wählen</span>
-                    <input type="color" value="${col === "auto" ? DEFAULT_NEW_COLOR : col}" onchange="pickColor(${t}, this.value)">
-                </label>
-            </div>
-            <div class="icon-grid" role="group" aria-label="Icon wählen">${iconBtns}</div>
-            <div class="field icon-text-field">
-                <label for="iconText-${target}">Oder eigenes Kürzel (bis 3 Zeichen)</label>
-                <input type="text" id="iconText-${target}" class="icon-text" maxlength="3" autocomplete="off" value="${hasIcon(iconVal) ? "" : esc(iconVal)}" onchange="pickIcon(${t}, this.value)">
-            </div>
-        </div>`;
+function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    const l = (max + min) / 2;
+    if (max === min) return [0, 0, l];
+    const d = max - min;
+    const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    let h;
+    if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    return [h * 60, s, l];
 }
 
+function hslToRgb(h, s, l) {
+    h = ((h % 360) + 360) % 360;
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = l - c / 2;
+    let r = 0, g = 0, b = 0;
+    if (h < 60) [r, g, b] = [c, x, 0];
+    else if (h < 120) [r, g, b] = [x, c, 0];
+    else if (h < 180) [r, g, b] = [0, c, x];
+    else if (h < 240) [r, g, b] = [0, x, c];
+    else if (h < 300) [r, g, b] = [x, 0, c];
+    else [r, g, b] = [c, 0, x];
+    return [r, g, b].map(v => Math.round((v + m) * 255));
+}
+
+const rgbToHex = (r, g, b) => "#" + [r, g, b].map(v => v.toString(16).padStart(2, "0")).join("");
+
+// Dezent: weniger Sättigung, Helligkeit leicht zur Mitte; Farbton (= Grundfarbe) bleibt
+function displayColor(hex) {
+    if (vibe !== "soft" || hex === "auto") return hex;
+    let [h, s, l] = rgbToHsl(...hexToRgb(hex));
+    s *= 0.58;
+    l += (0.6 - l) * 0.2;
+    return rgbToHex(...hslToRgb(h, s, l));
+}
+
+// Sortierschlüssel nach Farbe: bunte nach Farbton, dann Grautöne, zuletzt "Auto"
+function colorSortKey(color) {
+    if (color === "auto" || !validColor(color)) return [2, 0];
+    const [h, s, l] = rgbToHsl(...hexToRgb(color));
+    return s < 0.12 ? [1, l] : [0, h];
+}
+
+function setVibe(v) {
+    vibe = v === "soft" ? "soft" : "vivid";
+    localStorage.setItem(VIBE_KEY, vibe);
+    document.documentElement.setAttribute("data-vibe", vibe);
+    updateVibeBtn();
+    renderSubjects();
+    renderNewSubPickers();
+}
+
+function updateVibeBtn() {
+    document.querySelectorAll("[data-vibe-opt]").forEach(b => {
+        const on = b.dataset.vibeOpt === vibe;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+}
+
+// ===== Halbjahre =====
+const HALF_KEY = "notenapp_half_v1";
+let viewHalf = ["1", "2", "all"].includes(localStorage.getItem(HALF_KEY)) ? localStorage.getItem(HALF_KEY) : "1";
+const halfLabel = () => (viewHalf === "all" ? "Ganzjahr" : `${viewHalf}. Halbjahr`);
+
+function setHalf(v) {
+    viewHalf = ["1", "2", "all"].includes(v) ? v : "1";
+    localStorage.setItem(HALF_KEY, viewHalf);
+    updateHalfBtns();
+    renderSubjects();
+}
+
+function updateHalfBtns() {
+    document.querySelectorAll("[data-half]").forEach(b => {
+        const on = b.dataset.half === viewHalf;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+}
+
+// ===== Dialog "Farbe & Icon" =====
+let apTarget = null, apColor = DEFAULT_NEW_COLOR, apSymbol = "", apText = "", apName = "";
+let apCustomOpen = false;
 let newSubColor = DEFAULT_NEW_COLOR;
 let newSubIcon = "";
 
+function splitIcon(icon) {
+    if (hasIcon(icon)) return { symbol: icon, text: "" };
+    return { symbol: "", text: validIcon(icon) ? String(icon).trim() : "" };
+}
+
+// Ein eingegebenes Kürzel hat Vorrang vor dem gewählten Symbol
+function apFinalIcon() {
+    const t = apText.trim();
+    if (t) return [...t].slice(0, 3).join("");
+    return apSymbol || defaultIconFor(apName);
+}
+
+// Vorschau-Kachel im Dialog "Eigenes Fach"
 function renderNewSubPickers() {
-    const el = document.getElementById("newSubStyle");
+    const el = document.getElementById("newSubBadge");
     if (!el) return;
     const name = document.getElementById("newSubName").value;
-    el.innerHTML = stylePickerHtml("new", newSubColor, newSubIcon, name);
+    el.className = "subj-badge" + scClass(newSubColor);
+    el.setAttribute("style", scStyle(newSubColor));
+    el.innerHTML = iconHtml(newSubIcon || defaultIconFor(name), name);
 }
 
-function pickColor(target, color) {
-    if (!validColor(color)) return;
-    const c = normColor(color);
-    if (target === "new") { newSubColor = c; renderNewSubPickers(); return; }
-    const sub = subjects.find(s => s.id === target);
-    if (!sub) return;
-    sub.color = c;
-    saveSubjects();
-    renderSubjects();
+function openAppearance(target) {
+    apTarget = target;
+    if (target === "new") {
+        apColor = newSubColor;
+        ({ symbol: apSymbol, text: apText } = splitIcon(newSubIcon));
+        apName = document.getElementById("newSubName").value;
+    } else {
+        const sub = subjects.find(s => s.id === target);
+        if (!sub) return;
+        apColor = sub.color;
+        ({ symbol: apSymbol, text: apText } = splitIcon(sub.icon));
+        apName = sub.name;
+    }
+    renderAppearance();
+    openDialog("appearanceDialog");
 }
 
-function pickIcon(target, icon) {
-    const v = String(icon ?? "").trim();
-    const ok = validIcon(v);
-    if (target === "new") { newSubIcon = ok ? v : ""; renderNewSubPickers(); return; }
-    const sub = subjects.find(s => s.id === target);
-    if (!sub) return;
-    sub.icon = ok ? v : defaultIconFor(sub.name);
-    saveSubjects();
-    renderSubjects();
+function apUpdatePreview() {
+    const el = document.getElementById("apPreview");
+    if (!el) return;
+    el.className = "subj-badge subj-badge-lg" + scClass(apColor);
+    el.setAttribute("style", scStyle(apColor));
+    el.innerHTML = iconHtml(apFinalIcon(), apName);
+    const grid = document.getElementById("apIcons");
+    if (grid) grid.classList.toggle("is-overridden", apText.trim() !== "");
+    document.querySelectorAll("#appearanceBody .swatch").forEach(b => {
+        b.setAttribute("aria-pressed", b.dataset.hex === apColor ? "true" : "false");
+    });
+}
+
+function apTracks() {
+    const H = document.getElementById("apH"), S = document.getElementById("apS"), L = document.getElementById("apL");
+    if (!H) return;
+    const h = +H.value, s = +S.value, l = +L.value;
+    H.style.setProperty("--track", "linear-gradient(90deg,hsl(0,80%,55%),hsl(60,80%,55%),hsl(120,80%,55%),hsl(180,80%,55%),hsl(240,80%,55%),hsl(300,80%,55%),hsl(360,80%,55%))");
+    S.style.setProperty("--track", `linear-gradient(90deg,hsl(${h},0%,${l}%),hsl(${h},100%,${l}%))`);
+    L.style.setProperty("--track", `linear-gradient(90deg,hsl(${h},${s}%,15%),hsl(${h},${s}%,50%),hsl(${h},${s}%,85%))`);
+}
+
+function apSliders() {
+    const h = +document.getElementById("apH").value;
+    const s = +document.getElementById("apS").value / 100;
+    const l = +document.getElementById("apL").value / 100;
+    apColor = rgbToHex(...hslToRgb(h, s, l));
+    const hex = document.getElementById("apHex");
+    if (hex) hex.value = apColor;
+    apTracks();
+    apUpdatePreview();
+}
+
+function apHexChange(v) {
+    let t = String(v).trim();
+    if (!t.startsWith("#")) t = "#" + t;
+    if (/^#[0-9a-f]{6}$/i.test(t)) apColor = t.toLowerCase();
+    renderAppearance();
+}
+
+function apPickColor(c) {
+    apColor = c;
+    renderAppearance();
+}
+
+function apPickSymbol(key) {
+    apSymbol = key;
+    apText = "";            // ein gewähltes Symbol ersetzt ein zuvor getipptes Kürzel
+    renderAppearance();
+}
+
+function apSetText(v) {
+    apText = v;
+    apUpdatePreview();
+}
+
+function renderAppearance() {
+    const body = document.getElementById("appearanceBody");
+    if (!body) return;
+    const isAuto = apColor === "auto";
+    const [h, s, l] = isAuto ? [210, 0.5, 0.5] : rgbToHsl(...hexToRgb(apColor));
+    const swatches = COLOR_SWATCHES.map(([hex, label]) =>
+        `<button type="button" class="swatch" data-hex="${hex}" style="--sw:${displayColor(hex)}" aria-pressed="${apColor === hex}" aria-label="${label}" onclick="apPickColor('${hex}')"></button>`
+    ).join("");
+    const iconBtns = Object.entries(ICONS).map(([key, v]) =>
+        `<button type="button" class="icon-opt" aria-pressed="${apSymbol === key}" aria-label="${v.label}" onclick="apPickSymbol('${key}')"><svg viewBox="0 0 24 24" aria-hidden="true">${v.svg}</svg></button>`
+    ).join("");
+
+    body.innerHTML = `
+        <div class="ap-top">
+            <span id="apPreview" class="subj-badge subj-badge-lg" aria-hidden="true"></span>
+            <div class="ap-top-text"><strong>${esc(apName || "Neues Fach")}</strong><span class="hint">Vorschau</span></div>
+        </div>
+
+        <h3 class="sheet-sub">Farbe</h3>
+        <div class="swatches" role="group" aria-label="Farbe wählen">
+            ${swatches}
+            <button type="button" class="swatch swatch-auto" data-hex="auto" aria-pressed="${isAuto}" aria-label="Automatisch: schwarz im hellen, weiß im dunklen Design" onclick="apPickColor('auto')"></button>
+        </div>
+
+        <details class="panel ap-custom" ${apCustomOpen ? "open" : ""} ontoggle="apCustomOpen = this.open">
+            <summary>Eigene Farbe mischen</summary>
+            <div class="panel-body">
+                <div class="hsl-row"><label for="apH">Farbton</label><input type="range" class="track" id="apH" min="0" max="360" value="${Math.round(h)}" oninput="apSliders()"></div>
+                <div class="hsl-row"><label for="apS">Sättigung</label><input type="range" class="track" id="apS" min="0" max="100" value="${Math.round(s * 100)}" oninput="apSliders()"></div>
+                <div class="hsl-row"><label for="apL">Helligkeit</label><input type="range" class="track" id="apL" min="15" max="85" value="${Math.round(Math.min(0.85, Math.max(0.15, l)) * 100)}" oninput="apSliders()"></div>
+                <div class="field hex-field">
+                    <label for="apHex">Hex-Wert</label>
+                    <input type="text" id="apHex" maxlength="7" autocomplete="off" spellcheck="false" value="${isAuto ? "" : apColor}" onchange="apHexChange(this.value)">
+                </div>
+            </div>
+        </details>
+
+        <h3 class="sheet-sub">Symbol</h3>
+        <div class="icon-grid" id="apIcons" role="group" aria-label="Symbol wählen">${iconBtns}</div>
+        <div class="field ap-text-field">
+            <label for="apText">Oder eigenes Kürzel (bis 3 Zeichen)</label>
+            <input type="text" id="apText" maxlength="3" autocomplete="off" value="${esc(apText)}" oninput="apSetText(this.value)">
+            <p class="hint">Ein Kürzel ersetzt das Symbol. Zum Zurückwechseln Kürzel löschen oder ein Symbol antippen.</p>
+        </div>`;
+    apTracks();
+    apUpdatePreview();
+}
+
+function apApply() {
+    const color = apColor;
+    if (apTarget === "new") {
+        newSubColor = color;
+        newSubIcon = apText.trim() ? [...apText.trim()].slice(0, 3).join("") : apSymbol;
+        renderNewSubPickers();
+    } else {
+        const sub = subjects.find(s => s.id === apTarget);
+        if (sub) {
+            sub.color = color;
+            sub.icon = apFinalIcon();
+            saveSubjects();
+            renderSubjects();
+        }
+    }
+    closeDialog("appearanceDialog");
+}
+
+// ===== App-Icon-Designs =====
+const ICON_KEY = "notenapp_icon_v1";
+const ICON_DESIGNS = [
+    { id: "bunt", name: "Bunt", accent: ["#4fc3f7", "#0288d1"], multi: ["#ff5252", "#ffd740", "#3f51b5", "#8bc34a", null, "#b39ddb", "#ffab40", "#ff4081", "#7c4dff"] },
+    { id: "blau", name: "Blau", accent: ["#03a9f4", "#0288d1"] },
+    { id: "tuerkis", name: "Türkis", accent: ["#1de9b6", "#00a884"] },
+    { id: "gruen", name: "Grün", accent: ["#8bc34a", "#558b2f"] },
+    { id: "orange", name: "Orange", accent: ["#ffab40", "#f57c00"] },
+    { id: "pink", name: "Pink", accent: ["#ff4081", "#d81b60"] },
+    { id: "violett", name: "Violett", accent: ["#7c4dff", "#5e35b1"] }
+];
+const ICON_BAR_W = [0.42, 0.30, 0.50, 0.36, 0, 0.28, 0.46, 0.34, 0.40];
+let manifestBlobUrl = null;
+const iconCache = new Map();
+
+function loadIconChoice() {
+    try {
+        const v = JSON.parse(localStorage.getItem(ICON_KEY));
+        if (v && ICON_DESIGNS.some(d => d.id === v.c) && (v.m === "light" || v.m === "dark")) return { c: v.c, m: v.m };
+    } catch { /* Standard */ }
+    return { c: "bunt", m: "dark" };
+}
+let appIcon = loadIconChoice();
+
+function mixHex(bg, fg, a) {
+    const A = hexToRgb(bg), B = hexToRgb(fg);
+    return rgbToHex(...A.map((v, i) => Math.round(v * (1 - a) + B[i] * a)));
+}
+
+// Zeichnet das App-Icon: 3×3 Stundenplan-Kacheln, mittlere Kachel mit Häkchen ("mark")
+function drawAppIcon(size, choice, maskable) {
+    const def = ICON_DESIGNS.find(d => d.id === choice.c) || ICON_DESIGNS[0];
+    const dark = choice.m !== "light";
+    const bg = dark ? "#121212" : "#f4f4f5";
+    const accent = dark ? def.accent[0] : def.accent[1];
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = size;
+    const ctx = cv.getContext("2d");
+    const S = size;
+    const rr = (x, y, w, h, r) => {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+    };
+    ctx.fillStyle = bg;
+    if (maskable) ctx.fillRect(0, 0, S, S); else { rr(0, 0, S, S, S * 0.19); ctx.fill(); }
+    const pad = S * (maskable ? 0.22 : 0.15), gap = S * 0.035;
+    const c = (S - 2 * pad - 2 * gap) / 3;
+    for (let i = 0; i < 9; i++) {
+        const x = pad + (i % 3) * (c + gap), y = pad + Math.floor(i / 3) * (c + gap);
+        if (i === 4) {
+            rr(x, y, c, c, c * 0.2);
+            ctx.fillStyle = accent;
+            ctx.fill();
+            ctx.strokeStyle = onColor(accent);
+            ctx.lineWidth = c * 0.11;
+            ctx.lineCap = "round";
+            ctx.lineJoin = "round";
+            ctx.beginPath();
+            ctx.moveTo(x + c * 0.26, y + c * 0.54);
+            ctx.lineTo(x + c * 0.43, y + c * 0.70);
+            ctx.lineTo(x + c * 0.76, y + c * 0.32);
+            ctx.stroke();
+            continue;
+        }
+        const col = def.multi ? def.multi[i] : accent;
+        rr(x, y, c, c, c * 0.2);
+        ctx.fillStyle = mixHex(bg, col, dark ? 0.30 : 0.24);
+        ctx.fill();
+        rr(x + c * 0.16, y + c * 0.18, c * ICON_BAR_W[i], c * 0.12, c * 0.06);
+        ctx.fillStyle = col;
+        ctx.fill();
+    }
+    return cv;
+}
+
+function iconDataUrl(choice, size, maskable) {
+    const key = `${choice.c}|${choice.m}|${size}|${maskable ? 1 : 0}`;
+    if (!iconCache.has(key)) iconCache.set(key, drawAppIcon(size, choice, maskable).toDataURL("image/png"));
+    return iconCache.get(key);
+}
+
+function updateManifestLink(isDefault) {
+    const link = document.querySelector('link[rel="manifest"]');
+    if (!link) return;
+    if (manifestBlobUrl) { URL.revokeObjectURL(manifestBlobUrl); manifestBlobUrl = null; }
+    if (isDefault) { link.setAttribute("href", "manifest.json"); return; }
+    const abs = (p) => new URL(p, location.href).href;
+    const manifest = {
+        id: "notenapp", name: APP_NAME, short_name: APP_NAME, lang: "de",
+        start_url: abs("./index.html"), scope: abs("./"), display: "standalone",
+        background_color: "#121212", theme_color: "#1a1a1a",
+        icons: [
+            { src: iconDataUrl(appIcon, 192, false), sizes: "192x192", type: "image/png", purpose: "any" },
+            { src: iconDataUrl(appIcon, 512, false), sizes: "512x512", type: "image/png", purpose: "any" },
+            { src: iconDataUrl(appIcon, 512, true), sizes: "512x512", type: "image/png", purpose: "maskable" }
+        ]
+    };
+    manifestBlobUrl = URL.createObjectURL(new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" }));
+    link.setAttribute("href", manifestBlobUrl);
+}
+
+function applyAppIcon() {
+    const isDefault = appIcon.c === "bunt" && appIcon.m === "dark";
+    const logo = isDefault ? "icons/icon-192.png" : iconDataUrl(appIcon, 128, false);
+    ["brandIcon", "authIcon", "menuIconPreview"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.setAttribute("src", logo);
+    });
+    const fav = document.querySelector('link[rel="icon"]');
+    if (fav) fav.setAttribute("href", isDefault ? "icons/icon-192.png" : iconDataUrl(appIcon, 192, false));
+    const apple = document.querySelector('link[rel="apple-touch-icon"]');
+    if (apple) apple.setAttribute("href", isDefault ? "icons/apple-touch-icon.png" : iconDataUrl(appIcon, 180, true));
+    updateManifestLink(isDefault);
+}
+
+function chooseAppIcon(id, mode) {
+    appIcon = { c: id || appIcon.c, m: mode || appIcon.m };
+    localStorage.setItem(ICON_KEY, JSON.stringify(appIcon));
+    applyAppIcon();
+    renderIconDialog();
+}
+
+function openIconDialog() {
+    renderIconDialog();
+    openDialog("iconDialog");
+}
+
+function renderIconDialog() {
+    const body = document.getElementById("iconBody");
+    if (!body) return;
+    body.innerHTML = `
+        <div class="seg seg-full" role="group" aria-label="Hintergrund">
+            <button type="button" class="seg-btn${appIcon.m === "dark" ? " active" : ""}" aria-pressed="${appIcon.m === "dark"}" onclick="chooseAppIcon(null, 'dark')">Dunkel</button>
+            <button type="button" class="seg-btn${appIcon.m === "light" ? " active" : ""}" aria-pressed="${appIcon.m === "light"}" onclick="chooseAppIcon(null, 'light')">Hell</button>
+        </div>
+        <div class="icon-design-grid" role="group" aria-label="Design wählen">
+            ${ICON_DESIGNS.map(d => `
+                <button type="button" class="icon-design" aria-pressed="${appIcon.c === d.id}" onclick="chooseAppIcon('${d.id}', null)">
+                    <img src="${iconDataUrl({ c: d.id, m: appIcon.m }, 128, false)}" alt="" width="56" height="56">
+                    <span>${d.name}</span>
+                </button>`).join("")}
+        </div>`;
 }
 
 function presetLabel(p) {
@@ -269,7 +608,7 @@ let currentUser = null;
 let deferredInstallPrompt = null;
 
 const SORT_KEY = "notenapp_sort_v1";
-const SORT_MODES = ["manual", "name", "best", "worst", "haupt"];
+const SORT_MODES = ["manual", "name", "best", "worst", "haupt", "color"];
 let subjectSort = localStorage.getItem(SORT_KEY);
 if (!SORT_MODES.includes(subjectSort)) subjectSort = "manual";
 const openSubjects = new Set();   // aufgeklappte Fächer
@@ -624,7 +963,8 @@ function normalizeSubjects(list) {
 
         const presetObj = preset ? SUBJECT_PRESETS.find(p => p.key === preset) : null;
         const nm = String(s.name ?? "Fach");
-        const color = validColor(s.color) ? normColor(s.color) : (presetObj ? presetObj.color : colorFromName(nm));
+        let color = validColor(s.color) ? normColor(s.color) : (presetObj ? presetObj.color : colorFromName(nm));
+        if (presetObj && (LEGACY_COLORS[presetObj.key] || []).includes(color)) color = presetObj.color;
         const icon = validIcon(s.icon) ? String(s.icon).trim() : (presetObj ? presetObj.icon : defaultIconFor(nm));
 
         const out = {
@@ -648,7 +988,8 @@ function normalizeSubjects(list) {
                         sign: g.sign === "+" || g.sign === "-" ? g.sign : "",
                         label: String(g.label ?? g.base),
                         kind: kinds.includes(k) ? k : kinds[0],
-                        weight: Number(g.weight) > 0 ? Number(g.weight) : 1
+                        weight: Number(g.weight) > 0 ? Number(g.weight) : 1,
+                        hj: g.hj === 2 ? 2 : 1
                     };
                 })
         };
@@ -809,7 +1150,8 @@ function addGradeToSubject(subId) {
         sign: parsed.sign,
         label: parsed.label,
         kind,
-        weight: w
+        weight: w,
+        hj: viewHalf === "2" ? 2 : 1
     };
     sub.grades.push(grade);
 
@@ -1021,8 +1363,9 @@ function removeGradeFromSubject(subId, gradeId) {
     renderSubjects();
 }
 
-function calcSubjectAverage(sub) {
-    if (!sub.grades || sub.grades.length === 0) return null;
+function calcSubjectAverage(sub, half = viewHalf) {
+    const grades = (sub.grades || []).filter(g => half === "all" || g.hj === Number(half));
+    if (grades.length === 0) return null;
 
     const weightedMean = (arr) => {
         let num = 0, den = 0;
@@ -1034,8 +1377,8 @@ function calcSubjectAverage(sub) {
     };
 
     if (sub.type === "haupt") {
-        const saAvg = weightedMean(sub.grades.filter(g => g.kind === "sa"));
-        const smAvg = weightedMean(sub.grades.filter(g => g.kind !== "sa"));
+        const saAvg = weightedMean(grades.filter(g => g.kind === "sa"));
+        const smAvg = weightedMean(grades.filter(g => g.kind !== "sa"));
         if (saAvg !== null && smAvg !== null) {
             const [fSa, fSm] = sub.ratio === "2:1" ? [2, 1] : [1, 1];
             return (saAvg * fSa + smAvg * fSm) / (fSa + fSm);
@@ -1043,7 +1386,16 @@ function calcSubjectAverage(sub) {
         return saAvg !== null ? saAvg : smAvg;
     }
 
-    return weightedMean(sub.grades);
+    return weightedMean(grades);
+}
+
+function updateGradeHalf(subId, gradeId, hj) {
+    const sub = subjects.find(s => s.id === subId);
+    const g = sub && sub.grades.find(x => x.id === gradeId);
+    if (!g) return;
+    g.hj = Number(hj) === 2 ? 2 : 1;
+    saveSubjects();
+    renderSubjects();
 }
 
 const openWeightPanels = new Set();
@@ -1056,17 +1408,21 @@ function setSubjectSort(value) {
 }
 
 function getSortedSubjects() {
-    const list = subjects.map((s, i) => ({ s, i, avg: calcSubjectAverage(s) }));
+    const list = subjects.map((s, i) => ({ s, i, avg: calcSubjectAverage(s), ck: colorSortKey(s.color) }));
+    const byColor = (a, b) => (a.ck[0] - b.ck[0]) || (a.ck[1] - b.ck[1]);
+    const tie = (a, b) => byColor(a, b) || a.i - b.i;          // gleiche Werte: nach Farbe, dann Reihenfolge
+    const same = (x, y) => Math.abs(x - y) < 1e-6;
     const byAvg = (dir) => (a, b) => {
-        if (a.avg === null && b.avg === null) return a.i - b.i;
+        if (a.avg === null && b.avg === null) return tie(a, b);
         if (a.avg === null) return 1;
         if (b.avg === null) return -1;
-        return dir * (a.avg - b.avg) || a.i - b.i;
+        return same(a.avg, b.avg) ? tie(a, b) : dir * (a.avg - b.avg);
     };
-    if (subjectSort === "name") list.sort((a, b) => a.s.name.localeCompare(b.s.name, "de") || a.i - b.i);
+    if (subjectSort === "name") list.sort((a, b) => a.s.name.localeCompare(b.s.name, "de") || tie(a, b));
     else if (subjectSort === "best") list.sort(byAvg(1));
     else if (subjectSort === "worst") list.sort(byAvg(-1));
-    else if (subjectSort === "haupt") list.sort((a, b) => (a.s.type === "haupt" ? 0 : 1) - (b.s.type === "haupt" ? 0 : 1) || a.i - b.i);
+    else if (subjectSort === "haupt") list.sort((a, b) => (a.s.type === "haupt" ? 0 : 1) - (b.s.type === "haupt" ? 0 : 1) || tie(a, b));
+    else if (subjectSort === "color") list.sort(tie);
     return list;
 }
 
@@ -1130,7 +1486,9 @@ function renderSubjects() {
             }
 
             const isOpen = openSubjects.has(sub.id);
-            const n = sub.grades.length;
+            const gradesView = sub.grades.filter(g => viewHalf === "all" || g.hj === Number(viewHalf));
+            const n = gradesView.length;
+            const total = sub.grades.length;
             const kindKeys = kindsFor(sub);
             const wanted = lastKind.get(sub.id);
             const curKind = kindKeys.includes(wanted) ? wanted : kindKeys[0];
@@ -1140,7 +1498,7 @@ function renderSubjects() {
             const updPlan = preset ? buildPresetPlan(sub, false) : null;
             const hasUpd = !!(updPlan && updPlan.hasChanges);
 
-            const pillsHtml = sub.grades.map(g => {
+            const pillsHtml = gradesView.map(g => {
                 const kTxt = KIND_SHORT[g.kind] || "";
                 return `
                     <span class="grade-pill">
@@ -1150,13 +1508,14 @@ function renderSubjects() {
                     </span>`;
             }).join("");
 
-            const weightRows = sub.grades.map(g => `
+            const weightRows = gradesView.map(g => `
                 <tr>
                     <td><strong>${esc(g.label)}</strong></td>
                     ${sub.single ? "" : `<td><select class="inline-sel" aria-label="Art der Note ${esc(g.label)}" onchange="updateGradeKind(${sub.id}, ${g.id}, this.value)">${
                         kindKeys.map(k => `<option value="${k}" ${k === g.kind ? "selected" : ""}>${KIND_LABELS[k]}</option>`).join("")
                     }</select></td>`}
                     <td><input type="text" inputmode="decimal" autocomplete="off" class="inline-num" aria-label="Faktor für Note ${esc(g.label)}" value="${factorInputValue(g.weight)}" onchange="updateGradeWeight(${sub.id}, ${g.id}, this.value)"></td>
+                    <td><select class="inline-sel" aria-label="Halbjahr der Note ${esc(g.label)}" onchange="updateGradeHalf(${sub.id}, ${g.id}, this.value)"><option value="1" ${g.hj !== 2 ? "selected" : ""}>1</option><option value="2" ${g.hj === 2 ? "selected" : ""}>2</option></select></td>
                 </tr>`).join("");
 
             const subLine = [
@@ -1180,8 +1539,9 @@ function renderSubjects() {
                     </h3>
 
                     <div class="subject-body" id="subj-body-${sub.id}" ${isOpen ? "" : "hidden"}>
-                        ${n ? `<div class="grade-chips">${pillsHtml}</div>` : `<p class="hint empty-hint">Noch keine Noten eingetragen.</p>`}
+                        ${n ? `<div class="grade-chips">${pillsHtml}</div>` : `<p class="hint empty-hint">${viewHalf === "all" ? "Noch keine Noten eingetragen." : `Noch keine Noten im ${halfLabel()}.`}</p>`}
 
+                        ${viewHalf === "all" ? `<p class="hint">Zum Eintragen oben ein Halbjahr wählen.</p>` : `
                         <div class="add-grade-row${sub.single ? " single" : ""}">
                             <div class="field">
                                 <label for="gradeInp-${sub.id}">Note</label>
@@ -1197,7 +1557,7 @@ function renderSubjects() {
                                 <input type="text" id="weightInp-${sub.id}" inputmode="decimal" autocomplete="off" value="${factorInputValue(defW)}">
                             </div>
                             <button type="button" class="btn btn-primary add-btn" onclick="addGradeToSubject(${sub.id})" aria-label="Note zu ${esc(sub.name)} eintragen">Eintragen</button>
-                        </div>
+                        </div>`}
 
                         <p class="hint tend-hint">Faktoren wie 0,33 und 0,66 zählen als ⅓ und ⅔.</p>
 
@@ -1206,7 +1566,10 @@ function renderSubjects() {
                             <div class="panel-body">
                                 <div class="setting-row">
                                     <span class="setting-label">Aussehen</span>
-                                    ${stylePickerHtml(sub.id, sub.color, sub.icon, sub.name)}
+                                    <div class="appearance-row">
+                                        <span class="subj-badge${scClass(sub.color)}" style="${scStyle(sub.color)}" aria-hidden="true">${iconHtml(sub.icon, sub.name)}</span>
+                                        <button type="button" class="btn btn-sm" onclick="openAppearance(${sub.id})">Farbe &amp; Icon ändern</button>
+                                    </div>
                                 </div>
                                 ${preset ? `
                                     <div class="setting-row">
@@ -1239,14 +1602,14 @@ function renderSubjects() {
                                                 <input type="text" inputmode="decimal" autocomplete="off" id="defW-${sub.id}-${k}" value="${factorInputValue(defaultWeight(sub, k))}" onchange="updateDefaultWeight(${sub.id}, '${k}', this.value)">
                                             </div>`).join("")}
                                     </div>
-                                    ${n ? `<button type="button" class="btn btn-sm" onclick="applyDefaultsToAll(${sub.id})">Auf vorhandene Noten übertragen</button>` : ""}
+                                    ${total ? `<button type="button" class="btn btn-sm" onclick="applyDefaultsToAll(${sub.id})">Auf vorhandene Noten übertragen</button>` : ""}
                                 </div>
                                 ${n ? `
                                     <div class="setting-row">
                                         <span class="setting-label">Faktoren der Noten</span>
                                         <div class="table-wrap">
                                             <table>
-                                                <thead><tr><th>Note</th>${sub.single ? "" : "<th>Art</th>"}<th>Faktor</th></tr></thead>
+                                                <thead><tr><th>Note</th>${sub.single ? "" : "<th>Art</th>"}<th>Faktor</th><th>HJ</th></tr></thead>
                                                 <tbody>${weightRows}</tbody>
                                             </table>
                                         </div>
@@ -1274,7 +1637,7 @@ function renderSubjects() {
 
     if (allAvgs.length > 0) {
         allEl.textContent = fmt(allAvgs.reduce((a, b) => a + b, 0) / allAvgs.length, 2);
-        allMeta.textContent = `${allAvgs.length} Fächer`;
+        allMeta.textContent = `${allAvgs.length} Fächer · ${halfLabel()}`;
     } else {
         allEl.textContent = "–";
         allMeta.textContent = "Keine Noten";
@@ -1282,7 +1645,7 @@ function renderSubjects() {
 
     if (advAvgs.length > 0) {
         advEl.textContent = fmt(advAvgs.reduce((a, b) => a + b, 0) / advAvgs.length, 2);
-        advMeta.textContent = `${advAvgs.length} Fächer`;
+        advMeta.textContent = `${advAvgs.length} Fächer · ${halfLabel()}`;
     } else {
         advEl.textContent = "–";
         advMeta.textContent = "Keine Fächer";
@@ -1862,7 +2225,7 @@ function renderArchive() {
         return;
     }
     el.innerHTML = list.map(item => {
-        const avgs = (item.subjects || []).map(s => calcSubjectAverage(s)).filter(a => a !== null);
+        const avgs = (item.subjects || []).map(s => calcSubjectAverage(s, "all")).filter(a => a !== null);
         const avg = avgs.length ? avgs.reduce((a, b) => a + b, 0) / avgs.length : null;
         const date = new Date(item.id).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
         return `
@@ -1881,6 +2244,10 @@ function renderArchive() {
 
 // --- START ---
 initTheme();
+document.documentElement.setAttribute("data-vibe", vibe);
+updateVibeBtn();
+updateHalfBtns();
+applyAppIcon();
 toggleNewSubDefaults();
 renderNewSubPickers();
 renderPresets();
