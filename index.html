@@ -4,11 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#ffffff">
-    <meta name="description" content="Notenblick: Notenschnitt, Notenverteilung und Punkteschlüssel.">
+    <meta name="description" content="NotenApp: Notenschnitt, Notenverteilung und Punkteschlüssel.">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-title" content="Notenblick">
-    <title>Notenblick</title>
+    <meta name="apple-mobile-web-app-title" content="NotenApp">
+    <title>NotenApp</title>
     <link rel="icon" type="image/png" href="icons/icon-192.png">
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -26,7 +26,7 @@
 <div id="authScreen" class="auth-screen">
     <div class="auth-card">
         <img class="auth-icon" id="authIcon" src="icons/icon-192.png" alt="" width="64" height="64">
-        <h1 class="app-title auth-title">Notenblick</h1>
+        <h1 class="app-title auth-title">NotenApp</h1>
         <p class="app-sub auth-sub">Schnitt, Verteilung &amp; Punkteschlüssel</p>
 
         <div class="seg seg-full" role="group" aria-label="Anmelden oder registrieren">
@@ -56,7 +56,7 @@
         <div class="brand">
             <img class="brand-icon" id="brandIcon" src="icons/icon-192.png" alt="" width="36" height="36">
             <div>
-                <h1 class="app-title">Notenblick</h1>
+                <h1 class="app-title">NotenApp</h1>
                 <p class="app-sub" id="userBadge">Angemeldet</p>
             </div>
         </div>
@@ -89,6 +89,8 @@
                 </div>
             </div>
 
+            <div id="ampelCard"></div>
+
             <div class="section-head">
                 <h2 id="h-subjects">Meine Fächer</h2>
                 <button type="button" class="btn btn-primary" onclick="openDialog('addSubjectDialog')">+ Fach</button>
@@ -120,7 +122,7 @@
             <p class="section-desc">Welche Verteilungen passen zu Schnitt und Anzahl einer Arbeit?</p>
 
             <div class="card">
-                <div class="form-grid-2">
+                <div class="form-grid-auto">
                     <div class="field">
                         <label for="distN">Arbeiten (N)</label>
                         <input type="number" id="distN" min="1" max="60" step="1" inputmode="numeric" oninput="scheduleDist()">
@@ -129,14 +131,14 @@
                         <label for="distAvg">Schnitt (Ø)</label>
                         <input type="text" id="distAvg" inputmode="decimal" oninput="scheduleDist()">
                     </div>
-                </div>
-                <div class="field">
-                    <label for="distKnown">Bekannte Noten <span class="label-hint">(optional, Ziffern 1–6)</span></label>
-                    <input type="text" id="distKnown" inputmode="numeric" oninput="scheduleDist()">
-                </div>
-                <div class="field">
-                    <label for="distSigma">Streuung: <strong id="distSigmaVal">1,00</strong></label>
-                    <input type="range" id="distSigma" min="0.55" max="1.75" step="0.05" value="1.00" oninput="scheduleDist()">
+                    <div class="field">
+                        <label for="distKnown">Bekannte Noten <span class="label-hint">(optional, Ziffern 1–6)</span></label>
+                        <input type="text" id="distKnown" inputmode="numeric" oninput="scheduleDist()">
+                    </div>
+                    <div class="field">
+                        <label for="distSigma">Streuung: <strong id="distSigmaVal">1,00</strong></label>
+                        <input type="range" id="distSigma" min="0.55" max="1.75" step="0.05" value="1.00" oninput="scheduleDist()">
+                    </div>
                 </div>
 
                 <details class="panel">
@@ -360,8 +362,44 @@
             <div class="seg seg-full" role="group" aria-labelledby="vibeLabel">
                 <button type="button" class="seg-btn active" data-vibe-opt="vivid" aria-pressed="true" onclick="setVibe('vivid')">Lebhaft</button>
                 <button type="button" class="seg-btn" data-vibe-opt="soft" aria-pressed="false" onclick="setVibe('soft')">Dezent</button>
+                <button type="button" class="seg-btn" data-vibe-opt="mono" aria-pressed="false" onclick="setVibe('mono')">Schwarz-Weiß</button>
             </div>
-            <p class="hint">Die Grundfarben deiner Fächer bleiben gleich, nur die Stärke ändert sich.</p>
+            <p class="hint">Die Grundfarben deiner Fächer bleiben gleich, nur die Stärke ändert sich. Schwarz-Weiß zeigt alles in Graustufen.</p>
+        </div>
+
+        <div class="menu-group">
+            <span class="setting-label">Halbjahr</span>
+            <label class="checkbox-row"><input type="checkbox" id="halfAuto" onchange="setHalfAuto(this.checked)"><span>Automatisch bestimmen</span></label>
+            <div class="field" style="margin-top:8px;">
+                <label for="halfMode">2. Halbjahr beginnt</label>
+                <select id="halfMode" onchange="setHalfMode(this.value)">
+                    <option value="fasching">Nach den Faschingsferien</option>
+                    <option value="fixed">An einem festen Datum</option>
+                </select>
+            </div>
+            <div class="field" id="halfFixedWrap" hidden>
+                <label for="halfFixed">Datum (gilt jedes Jahr)</label>
+                <input type="date" id="halfFixed" onchange="setHalfFixed(this.value)">
+            </div>
+            <p class="hint" id="halfInfo"></p>
+        </div>
+
+        <div class="menu-group">
+            <span class="setting-label" id="roundLabel">Runden bei x,5</span>
+            <div class="seg seg-full" role="group" aria-labelledby="roundLabel">
+                <button type="button" class="seg-btn active" data-round-opt="up" aria-pressed="true" onclick="setRound('up')">Zur schlechteren Note</button>
+                <button type="button" class="seg-btn" data-round-opt="down" aria-pressed="false" onclick="setRound('down')">Zur besseren Note</button>
+            </div>
+            <p class="hint">Gilt für die Endnote in der Vorrückungs-Ampel und im Zielnote-Rechner.</p>
+        </div>
+
+        <div class="menu-group cols-setting">
+            <span class="setting-label" id="colsLabel">Spalten</span>
+            <div class="seg seg-full" role="group" aria-labelledby="colsLabel">
+                <button type="button" class="seg-btn" data-cols-opt="1" aria-pressed="false" onclick="setCols('1')">1 Spalte</button>
+                <button type="button" class="seg-btn active" data-cols-opt="2" aria-pressed="true" onclick="setCols('2')">2 Spalten</button>
+            </div>
+            <p class="hint">Nur auf breiten Bildschirmen. Gilt für Fächer, Verteilung und Verlauf.</p>
         </div>
 
         <div class="menu-group">
@@ -379,6 +417,24 @@
         </div>
 
         <button type="button" class="btn btn-danger btn-block" onclick="handleLogout()">Abmelden</button>
+    </div>
+</dialog>
+
+<!-- DIALOG: NOTE BEARBEITEN -->
+<dialog id="gradeDialog" class="sheet" aria-labelledby="gradeTitle">
+    <div class="sheet-body">
+        <div class="sheet-head">
+            <h2 id="gradeTitle">Note</h2>
+            <button type="button" class="icon-btn" onclick="closeDialog('gradeDialog')" aria-label="Schließen">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+        </div>
+        <div id="gradeBody"></div>
+        <div class="sheet-actions">
+            <button type="button" class="btn btn-danger" onclick="deleteGradeFromDialog()">Löschen</button>
+            <button type="button" class="btn" onclick="closeDialog('gradeDialog')">Abbrechen</button>
+            <button type="button" class="btn btn-primary" onclick="saveGrade()">Speichern</button>
+        </div>
     </div>
 </dialog>
 
@@ -409,7 +465,7 @@
             </button>
         </div>
         <div id="iconBody"></div>
-        <p class="hint" style="margin-top:14px;">Das Icon gilt in der App, im Browser-Tab und für neue Installationen. Eine bereits installierte App behält ihr Symbol oft, bis du sie neu installierst.</p>
+        <p class="hint" style="margin-top:14px;">Das Icon ändert sich sofort in der App und im Browser-Tab. Eine installierte App übernimmt es meist von selbst beim nächsten Öffnen: Android nach bis zu etwa einem Tag, Windows (Chrome/Edge) eventuell nach einer Bestätigung. Beim iPhone legt Apple das Symbol beim „Zum Home-Bildschirm“ fest, dort hilft nur Entfernen und erneut Hinzufügen.</p>
     </div>
 </dialog>
 
