@@ -278,13 +278,36 @@ const HALFCFG_KEY = "notenapp_halfcfg_v1";
 const HALFLAST_KEY = "notenapp_halflast_v1";
 
 function loadHalfCfg() {
+    const d = { auto: true, mode: "feb", weeks: 2, fixed: "02-15" };
     try {
         const v = JSON.parse(localStorage.getItem(HALFCFG_KEY));
-        return { auto: v.auto !== false, mode: v.mode === "fixed" ? "fixed" : "fasching", fixed: /^\d{2}-\d{2}$/.test(v.fixed) ? v.fixed : "02-15" };
-    } catch { return { auto: true, mode: "fasching", fixed: "02-15" }; }
+        if (!v) return d;
+        const w = Number(v.weeks);
+        return { auto: v.auto !== false, mode: v.mode === "fixed" ? "fixed" : "feb", weeks: w >= 1 && w <= 4 ? w : 2, fixed: /^\d{2}-\d{2}$/.test(v.fixed) ? v.fixed : "02-15" };
+    } catch { return d; }
 }
 let halfCfg = loadHalfCfg();
 const saveHalfCfg = () => localStorage.setItem(HALFCFG_KEY, JSON.stringify(halfCfg));
+
+// Bayern: Zwischenbericht am Freitag der n-ten vollen Schulwoche im Februar (die Faschingsferien
+// zählen nicht mit). Das neue Halbjahr beginnt am Montag danach.
+function februaryPlan(year, n) {
+    const ros = easterSunday(year);
+    ros.setDate(ros.getDate() - 48);                          // Rosenmontag = Beginn der Faschingsferien
+    const d = new Date(year, 1, 1);
+    while (d.getDay() !== 1) d.setDate(d.getDate() + 1);      // erster Montag im Februar
+    let count = 0, lastFri = null;
+    for (; d.getMonth() === 1; d.setDate(d.getDate() + 7)) {
+        const fri = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 4);
+        if (fri.getMonth() !== 1) break;                      // Woche nicht mehr komplett im Februar
+        if (d.getTime() === ros.getTime()) continue;          // Faschingsferien
+        count++;
+        lastFri = fri;
+        if (count === n) break;
+    }
+    const zw = lastFri || new Date(year, 1, 28);
+    return { zwischenbericht: zw, start: new Date(zw.getFullYear(), zw.getMonth(), zw.getDate() + 3) };
+}
 
 // Beginn des 2. Halbjahrs im Kalenderjahr `year`
 function switchDateForYear(year) {
@@ -292,9 +315,7 @@ function switchDateForYear(year) {
         const [m, d] = halfCfg.fixed.split("-").map(Number);
         return new Date(year, m - 1, d);
     }
-    const d = easterSunday(year);
-    d.setDate(d.getDate() - 48 + 7);   // Rosenmontag + 7 Tage = Montag nach den Faschingsferien
-    return d;
+    return februaryPlan(year, halfCfg.weeks).start;
 }
 
 function halfForDate(iso) {
@@ -329,7 +350,14 @@ function setHalfAuto(on) {
 }
 
 function setHalfMode(m) {
-    halfCfg.mode = m === "fixed" ? "fixed" : "fasching";
+    halfCfg.mode = m === "fixed" ? "fixed" : "feb";
+    saveHalfCfg();
+    localStorage.removeItem(HALFLAST_KEY);
+    refreshHalfUi();
+}
+
+function setHalfWeeks(v) {
+    halfCfg.weeks = Math.min(4, Math.max(1, Number(v) || 2));
     saveHalfCfg();
     localStorage.removeItem(HALFLAST_KEY);
     refreshHalfUi();
@@ -349,15 +377,27 @@ function updateHalfSettingsUi() {
     if (a) a.checked = halfCfg.auto;
     const m = document.getElementById("halfMode");
     if (m) m.value = halfCfg.mode;
+    const wk = document.getElementById("halfWeeks");
+    if (wk) wk.value = String(halfCfg.weeks);
+    const ww = document.getElementById("halfWeeksWrap");
+    if (ww) ww.hidden = halfCfg.mode !== "feb";
     const w = document.getElementById("halfFixedWrap");
     if (w) w.hidden = halfCfg.mode !== "fixed";
     const f = document.getElementById("halfFixed");
     if (f) f.value = `${new Date().getFullYear()}-${halfCfg.fixed}`;
     const info = document.getElementById("halfInfo");
     if (info) {
+        const wd = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+        const fmtWd = (d) => `${wd[d.getDay()]} ${fmtDate(isoDate(d))}`;
         const now = new Date();
         const y = now.getMonth() >= 7 ? now.getFullYear() + 1 : now.getFullYear();
-        info.textContent = `2. Halbjahr ab ${fmtDate(isoDate(switchDateForYear(y)))} · aktuell: ${halfForDate(todayIso())}. Halbjahr.`;
+        const cur = `aktuell: ${halfForDate(todayIso())}. Halbjahr`;
+        if (halfCfg.mode === "feb") {
+            const plan = februaryPlan(y, halfCfg.weeks);
+            info.textContent = `Zwischenbericht ${fmtWd(plan.zwischenbericht)} · 2. Halbjahr ab ${fmtWd(plan.start)} · ${cur}`;
+        } else {
+            info.textContent = `2. Halbjahr ab ${fmtWd(switchDateForYear(y))} · ${cur}`;
+        }
     }
 }
 
@@ -901,195 +941,538 @@ function renderIconDialog() {
         </div>`;
 }
 
-// ===== Vorrückungs-Ampel =====
-const AMPEL_ICONS = {
-    ok: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9"/>',
-    warn: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17.2v.1"/>',
-    fail: '<circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/>'
-};
+// ===== Vorrückungs-Warnung (nur sichtbar, wenn Rot; Regel einstellbar) =====
+const AMPEL_KEY = "notenapp_ampel_v1";
 
-// Regel: nicht bestanden bei einer 6 oder bei zwei 5ern (Endnote, nur Vorrückungsfächer)
-function computeAmpel() {
+function loadAmpelCfg() {
+    const d = { show: true, a: { on: true, grade: 6 }, b: { on: true, count: 2, grade: 5 } };
+    try {
+        const v = JSON.parse(localStorage.getItem(AMPEL_KEY));
+        if (!v) return d;
+        const g = (x, lo, hi, def) => (Number.isInteger(Number(x)) && Number(x) >= lo && Number(x) <= hi ? Number(x) : def);
+        return {
+            show: v.show !== false,
+            a: { on: !(v.a && v.a.on === false), grade: g(v.a && v.a.grade, 3, 6, 6) },
+            b: { on: !(v.b && v.b.on === false), count: g(v.b && v.b.count, 2, 5, 2), grade: g(v.b && v.b.grade, 4, 6, 5) }
+        };
+    } catch { return d; }
+}
+let ampelCfg = loadAmpelCfg();
+
+function ampelChanged() {
+    localStorage.setItem(AMPEL_KEY, JSON.stringify(ampelCfg));
+    updateAmpelUi();
+    renderAmpel();
+}
+function setAmpelShow(on) { ampelCfg.show = !!on; ampelChanged(); }
+function setAmpelA(on) { ampelCfg.a.on = !!on; ampelChanged(); }
+function setAmpelAGrade(v) { ampelCfg.a.grade = Math.min(6, Math.max(3, Number(v) || 6)); ampelChanged(); }
+function setAmpelB(on) { ampelCfg.b.on = !!on; ampelChanged(); }
+function setAmpelBCount(v) { ampelCfg.b.count = Math.min(5, Math.max(2, Number(v) || 2)); ampelChanged(); }
+function setAmpelBGrade(v) { ampelCfg.b.grade = Math.min(6, Math.max(4, Number(v) || 5)); ampelChanged(); }
+
+function updateAmpelUi() {
+    const set = (id, fn) => { const el = document.getElementById(id); if (el) fn(el); };
+    set("ampelShow", e => { e.checked = ampelCfg.show; });
+    set("ampelAOn", e => { e.checked = ampelCfg.a.on; e.disabled = !ampelCfg.show; });
+    set("ampelAGrade", e => { e.value = String(ampelCfg.a.grade); e.disabled = !ampelCfg.show || !ampelCfg.a.on; });
+    set("ampelBOn", e => { e.checked = ampelCfg.b.on; e.disabled = !ampelCfg.show; });
+    set("ampelBCount", e => { e.value = String(ampelCfg.b.count); e.disabled = !ampelCfg.show || !ampelCfg.b.on; });
+    set("ampelBGrade", e => { e.value = String(ampelCfg.b.grade); e.disabled = !ampelCfg.show || !ampelCfg.b.on; });
+}
+
+function ampelRuleText() {
+    const worse = (g) => (g < 6 ? " oder schlechter" : "");
+    const parts = [];
+    if (ampelCfg.a.on) parts.push(`ein Fach mit Endnote ${ampelCfg.a.grade}${worse(ampelCfg.a.grade)}`);
+    if (ampelCfg.b.on) parts.push(`mindestens ${ampelCfg.b.count} Fächer mit Endnote ${ampelCfg.b.grade}${worse(ampelCfg.b.grade)}`);
+    return parts.length ? parts.join(" oder ") : "keine Regel aktiv";
+}
+
+function computeAmpel(period = viewHalf) {
     const rows = [];
     subjects.forEach(s => {
         if (s.notAdvancement) return;
-        const avg = calcSubjectAverage(s);
+        const avg = calcSubjectAverage(s, period);
         if (avg === null) return;
         rows.push({ s, avg, fin: finalGrade(avg) });
     });
-    const sixes = rows.filter(r => r.fin === 6);
-    const fives = rows.filter(r => r.fin === 5);
-    const near = rows.filter(r => r.fin <= 4 && r.avg >= 4.3);
-    let status = "ok";
-    if (!rows.length) status = "none";
-    else if (sixes.length >= 1 || fives.length >= 2) status = "fail";
-    else if (fives.length === 1 || near.length >= 1) status = "warn";
-    return { status, rows, sixes, fives, near };
+    const a = ampelCfg.a.on ? rows.filter(r => r.fin >= ampelCfg.a.grade) : [];
+    const bAll = ampelCfg.b.on ? rows.filter(r => r.fin >= ampelCfg.b.grade) : [];
+    const b = bAll.length >= ampelCfg.b.count ? bAll : [];
+    return { status: a.length || b.length ? "fail" : "ok", rows, a, b };
 }
 
 function renderAmpel() {
     const el = document.getElementById("ampelCard");
     if (!el) return;
+    if (!ampelCfg.show) { el.innerHTML = ""; return; }
     const a = computeAmpel();
-    if (a.status === "none") { el.innerHTML = ""; return; }
+    if (a.status !== "fail") { el.innerHTML = ""; return; }   // nur anzeigen, wenn es kritisch ist
     const names = (arr) => arr.map(r => `${esc(r.s.name)} (Ø ${fmt(r.avg, 2)})`).join(", ");
-    let title, text;
-    if (a.status === "fail") {
-        title = "Nicht bestanden, wenn es so bleibt";
-        const parts = [];
-        if (a.sixes.length) parts.push(`Eine 6 in ${names(a.sixes)}.`);
-        if (a.fives.length >= 2) parts.push(`${a.fives.length} Fächer mit einer 5: ${names(a.fives)}.`);
-        text = parts.join(" ");
-    } else if (a.status === "warn") {
-        title = "Aufpassen";
-        const parts = [];
-        if (a.fives.length === 1) parts.push(`Eine 5 in ${names(a.fives)}. Eine zweite 5 oder eine 6 würde das Vorrücken gefährden.`);
-        if (a.near.length) parts.push(`Knapp vor einer 5: ${names(a.near)}.`);
-        text = parts.join(" ");
-    } else {
-        title = "Alles im grünen Bereich";
-        text = "Keine 5 und keine 6 in den Vorrückungsfächern.";
-    }
+    const worse = (g) => (g < 6 ? " oder schlechter" : "");
+    const parts = [];
+    if (a.a.length) parts.push(`Endnote ${ampelCfg.a.grade}${worse(ampelCfg.a.grade)} in ${names(a.a)}.`);
+    if (a.b.length) parts.push(`${a.b.length} Fächer mit Endnote ${ampelCfg.b.grade}${worse(ampelCfg.b.grade)}: ${names(a.b)}.`);
     el.innerHTML = `
-        <section class="ampel ampel-${a.status}" aria-label="Vorrückungs-Ampel">
-            <span class="ampel-icon" aria-hidden="true"><svg viewBox="0 0 24 24">${AMPEL_ICONS[a.status]}</svg></span>
+        <section class="ampel ampel-fail" aria-label="Vorrückungs-Warnung">
+            <span class="ampel-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></svg></span>
             <div class="ampel-text">
-                <strong>${title}</strong> <span class="ampel-period">· ${halfLabel()}</span>
-                <p>${text}</p>
-                <p class="hint">Regel: eine 6 oder zwei 5er in Vorrückungsfächern, jeweils als Endnote (gerundet).</p>
+                <div class="lbl-row"><strong>Vorrückung gefährdet</strong> <span class="ampel-period">· ${halfLabel()}</span>
+                    ${infoBtn(`Warnung bei: ${ampelRuleText()}. Gezählt werden die gerundeten Endnoten der Vorrückungsfächer im gewählten Zeitraum. Die Regel stellst du unter Einstellungen selbst ein.`, "Warnregel")}</div>
+                <p>${parts.join(" ")}</p>
             </div>
         </section>`;
 }
 
-// ===== Zielnote-Rechner =====
-const openGoalPanels = new Set();
-const goalState = new Map();
-function rememberGoal(subId, el) { if (el.open) openGoalPanels.add(subId); else openGoalPanels.delete(subId); }
+// ===== Zielnote-Rechner (eigener Tab) =====
+let goal = { subId: null, half: null, t: null, c: "", plan: [] };
 
-function goalParams(sub) {
+const floor2 = (v) => Math.floor(v * 100 + 1e-6) / 100;
+const goalHalfLabel = () => (goal.half === "all" ? "Ganzjahr" : `${goal.half}. Halbjahr`);
+function goalSubject() { return subjects.find(s => String(s.id) === String(goal.subId)) || null; }
+
+function goalNewRow(sub, g = "?") {
     const kinds = kindsFor(sub);
-    const st = goalState.get(sub.id) || {};
-    const avg = calcSubjectAverage(sub);
-    const t = st.t || (avg !== null ? String(Math.min(5, finalGrade(avg))) : "3");
     const lk = lastKind.get(sub.id);
-    const kind = kinds.includes(st.kind) ? st.kind : (kinds.includes(lk) ? lk : kinds[0]);
-    const w = Number.isFinite(st.w) && st.w > 0 ? st.w : defaultWeight(sub, kind);
-    return { t, c: st.c || "", kind, w, kinds };
+    const kind = kinds.includes(lk) ? lk : kinds[0];
+    return { kind, w: defaultWeight(sub, kind), g };
 }
 
-function goalResultHtml(sub) {
-    const p = goalParams(sub);
-    let limit, label;
-    if (p.t === "custom") {
-        const v = parseFloat(String(p.c).replace(",", "."));
-        if (!(v >= 1 && v <= 6)) return `<p class="hint">Gib einen Ziel-Schnitt zwischen 1 und 6 ein.</p>`;
-        limit = v;
-        label = `Ø ${fmt(v, 2)}`;
+function goalEnsure() {
+    if (!subjects.length) { goal.subId = null; return; }
+    if (!goalSubject()) {
+        const withGrades = subjects.find(s => gradesOfPeriod(s).length > 0);
+        goal.subId = (withGrades || subjects[0]).id;
+        goal.plan = [];
+        goal.t = null;
+        goal.c = "";
+    }
+    if (!goal.half) goal.half = viewHalf;
+    const sub = goalSubject();
+    if (!goal.t) {
+        const avg = averageOfGrades(sub, gradesOfPeriod(sub, goal.half));
+        goal.t = avg !== null ? String(Math.min(5, finalGrade(avg))) : "3";
+    }
+    const kinds = kindsFor(sub);
+    goal.plan = goal.plan.filter(r => kinds.includes(r.kind));
+    if (!goal.plan.length) goal.plan = [goalNewRow(sub)];
+}
+
+function goalSetSubject(v) { goal.subId = v; goal.plan = []; goal.t = null; goal.c = ""; renderGoalTab(); }
+function goalSetHalf(v) { goal.half = ["1", "2", "all"].includes(v) ? v : "1"; goal.t = null; renderGoalTab(); }
+function goalSetTarget(v) {
+    goal.t = v;
+    const w = document.getElementById("goalCustomWrap");
+    if (w) w.hidden = v !== "custom";
+    updateGoalResult();
+}
+function goalSetCustom(v) { goal.c = v; updateGoalResult(); }
+function goalSetRow(i, field, v) {
+    const r = goal.plan[i];
+    const sub = goalSubject();
+    if (!r || !sub) return;
+    if (field === "kind") {
+        r.kind = v;
+        r.w = defaultWeight(sub, v);
+        const inp = document.getElementById(`goalW-${i}`);
+        if (inp) inp.value = factorInputValue(r.w);
+    } else if (field === "w") {
+        const w = parseFactor(v);
+        if (w > 0) r.w = w;
+    } else if (field === "g") {
+        r.g = v;
+    }
+    updateGoalResult();
+}
+function goalAddRow() { const sub = goalSubject(); if (sub) { goal.plan.push(goalNewRow(sub)); renderGoalTab(); } }
+function goalRemoveRow(i) { if (goal.plan.length > 1) { goal.plan.splice(i, 1); renderGoalTab(); } }
+function goalReset() { goal.plan = []; goal.t = null; goal.c = ""; renderGoalTab(); }
+
+function goalLimit() {
+    if (goal.t === "custom") {
+        const v = parseFloat(String(goal.c).replace(",", "."));
+        if (!(v >= 1 && v <= 6)) return null;
+        return { limit: v, label: `Ø ${fmt(v, 2)}` };
+    }
+    const n = Number(goal.t);
+    return { limit: roundMode === "down" ? n + 0.5 : n + 0.5 - 1e-6, label: `Endnote ${n} (Ø ${roundMode === "down" ? "bis" : "unter"} ${fmt(n + 0.5, 2)})` };
+}
+
+// Rechnet aus, welche Note in den "gesuchten" Arbeiten nötig ist (alle gesuchten bekommen dieselbe Note)
+function goalCompute() {
+    const sub = goalSubject();
+    if (!sub) return null;
+    const lim = goalLimit();
+    const base = gradesOfPeriod(sub, goal.half);
+    const mk = (r, v) => ({ id: -1, base: v, sign: "", label: "", kind: r.kind, weight: r.w, hj: 1 });
+    const avgWith = (x) => averageOfGrades(sub, base.concat(goal.plan.map(r => mk(r, r.g === "?" ? x : Number(r.g)))));
+    const unk = goal.plan.filter(r => r.g === "?").length;
+    const out = { sub, lim, now: averageOfGrades(sub, base), nBase: base.length, unk, avgWith };
+    if (!lim) return out;
+    if (unk === 0) {
+        const a = avgWith(1);
+        out.result = { avg: a, fin: finalGrade(a), ok: a <= lim.limit + 1e-9 };
+        return out;
+    }
+    out.rows = [1, 2, 3, 4, 5, 6].map(x => { const a = avgWith(x); return { x, avg: a, fin: finalGrade(a), ok: a <= lim.limit + 1e-9 }; });
+    const a1 = avgWith(1), a6 = avgWith(6);
+    if (a1 > lim.limit + 1e-9) out.solution = { type: "impossible", best: a1 };
+    else if (a6 <= lim.limit + 1e-9) out.solution = { type: "safe", worst: a6 };
+    else {
+        let lo = 1, hi = 6;
+        for (let i = 0; i < 50; i++) {
+            const mid = (lo + hi) / 2;
+            if (avgWith(mid) <= lim.limit) lo = mid; else hi = mid;
+        }
+        const gi = Math.max(1, Math.min(5, Math.floor(lo + 1e-9)));
+        out.solution = { type: "need", lo, gi, at: avgWith(gi) };
+    }
+    return out;
+}
+
+function goalResultHtml(c) {
+    if (!c) return "";
+    const lines = [];
+    lines.push(c.now === null
+        ? `<p class="hint">Noch keine Noten im ${goalHalfLabel()}.</p>`
+        : `<p class="hint">Aktuell: Ø ${fmt(c.now, 2)} (Endnote ${finalGrade(c.now)}) aus ${c.nBase} ${c.nBase === 1 ? "Note" : "Noten"} im ${goalHalfLabel()}.</p>`);
+    if (!c.lim) {
+        lines.push(`<p>Gib einen Ziel-Schnitt zwischen 1 und 6 ein.</p>`);
+        return lines.join("");
+    }
+    if (c.unk === 0) {
+        const r = c.result;
+        lines.push(`<p class="goal-main ${r.ok ? "is-ok" : "is-no"}"><strong>${r.ok ? "Ziel erreicht" : "Ziel nicht erreicht"}</strong> · mit den geplanten Noten Ø ${fmt(r.avg, 2)} (Endnote ${r.fin}). Ziel: ${c.lim.label}.</p>`);
+        return lines.join("");
+    }
+    const s = c.solution;
+    const many = c.unk > 1;
+    if (s.type === "need") {
+        lines.push(`<p class="goal-main is-ok">${many ? `In den ${c.unk} gesuchten Arbeiten brauchst du jeweils höchstens eine` : "In der gesuchten Arbeit darfst du höchstens eine"} <strong>${s.gi}</strong> ${many ? "" : "schreiben "}(rechnerisch bis ${fmt(floor2(s.lo), 2)}).</p>`);
+        lines.push(`<p class="hint">Mit ${many ? `lauter ${s.gi}er-Noten` : `einer ${s.gi}`} läge dein Schnitt bei Ø ${fmt(s.at, 2)}. Ziel: ${c.lim.label}.</p>`);
+    } else if (s.type === "safe") {
+        lines.push(`<p class="goal-main is-ok"><strong>Schon sicher.</strong> Selbst mit ${many ? "lauter 6ern" : "einer 6"} bliebe dein Schnitt bei Ø ${fmt(s.worst, 2)}. Ziel: ${c.lim.label}.</p>`);
     } else {
-        const n = Number(p.t);
-        limit = roundMode === "down" ? n + 0.5 : n + 0.5 - 1e-6;
-        label = `Endnote ${n} (Ø ${roundMode === "down" ? "bis" : "unter"} ${fmt(n + 0.5, 2)})`;
+        lines.push(`<p class="goal-main is-no"><strong>Nicht mehr erreichbar.</strong> Selbst mit ${many ? "lauter 1ern" : "einer 1"} läge dein Schnitt bei Ø ${fmt(s.best, 2)}. Ziel: ${c.lim.label}.</p>`);
+        lines.push(`<p class="hint">Mehr Arbeiten oder ein höherer Faktor können noch helfen.</p>`);
     }
-    const base = gradesOfPeriod(sub);
-    const f = (g) => averageOfGrades(sub, base.concat([{ id: -1, base: g, sign: "", label: "", kind: p.kind, weight: p.w, hj: 1 }]));
-    const a1 = f(1), a6 = f(6);
-    if (a1 > limit + 1e-9) {
-        return `<p>Ziel ${label}: Mit einer einzelnen Note nicht mehr erreichbar. Selbst mit einer 1 läge dein Schnitt bei Ø ${fmt(a1, 2)}.</p><p class="hint">Mehrere gute Noten oder ein höherer Faktor helfen.</p>`;
-    }
-    if (a6 <= limit + 1e-9) {
-        return `<p>Ziel ${label}: Schon sicher. Selbst mit einer 6 läge dein Schnitt bei Ø ${fmt(a6, 2)}.</p>`;
-    }
-    let lo = 1, hi = 6;
-    for (let i = 0; i < 50; i++) {
-        const mid = (lo + hi) / 2;
-        if (f(mid) <= limit) lo = mid; else hi = mid;
-    }
-    const gi = Math.max(1, Math.min(5, Math.floor(lo + 1e-9)));
-    return `<p>Ziel ${label}: Die nächste Note darf höchstens eine <strong>${gi}</strong> sein (rechnerisch bis ${fmt(Math.floor(lo * 100 + 1e-6) / 100, 2)}).</p><p class="hint">Mit einer ${gi} läge dein Schnitt bei Ø ${fmt(f(gi), 2)}.</p>`;
+    lines.push(`
+        <div class="table-wrap">
+            <table class="goal-table">
+                <caption class="sr-only">Ergebnis je Note in den gesuchten Arbeiten</caption>
+                <thead><tr><th scope="col">Note in den gesuchten Arbeiten</th><th scope="col">Schnitt danach</th><th scope="col">Endnote</th><th scope="col">Ziel</th></tr></thead>
+                <tbody>${c.rows.map(r => `<tr class="${r.ok ? "is-ok" : ""}"><td><strong>${r.x}</strong></td><td>Ø ${fmt(r.avg, 2)}</td><td>${r.fin}</td><td>${r.ok ? "erreicht" : "verfehlt"}</td></tr>`).join("")}</tbody>
+            </table>
+        </div>`);
+    return lines.join("");
 }
 
-function goalPanelHtml(sub) {
-    const p = goalParams(sub);
-    const opts = [1, 2, 3, 4, 5].map(n => `<option value="${n}" ${p.t === String(n) ? "selected" : ""}>Endnote ${n}</option>`).join("")
-        + `<option value="custom" ${p.t === "custom" ? "selected" : ""}>Eigener Schnitt …</option>`;
-    const kindOpts = p.kinds.map(k => `<option value="${k}" ${k === p.kind ? "selected" : ""}>${KIND_LABELS[k]}</option>`).join("");
+function updateGoalResult() {
+    const el = document.getElementById("goalResult");
+    if (el) el.innerHTML = goalResultHtml(goalCompute());
+}
+
+function renderGoalTab() {
+    const root = document.getElementById("goalRoot");
+    if (!root) return;
+    if (!subjects.length) {
+        root.innerHTML = `<div class="empty-state"><p><strong>Noch keine Fächer</strong></p><p class="hint">Lege zuerst ein Fach mit Noten an.</p></div>`;
+        return;
+    }
+    goalEnsure();
+    const sub = goalSubject();
+    const kinds = kindsFor(sub);
+    const opt = (v, label, sel) => `<option value="${v}" ${sel ? "selected" : ""}>${label}</option>`;
+    const subOpts = subjects.map(s => opt(s.id, esc(s.name), String(s.id) === String(sub.id))).join("");
+    const halfOpts = [["1", "1. Halbjahr"], ["2", "2. Halbjahr"], ["all", "Ganzjahr"]].map(([v, l]) => opt(v, l, goal.half === v)).join("");
+    const tOpts = [1, 2, 3, 4, 5].map(n => opt(n, `Endnote ${n}`, goal.t === String(n))).join("") + opt("custom", "Eigener Schnitt …", goal.t === "custom");
+    const rows = goal.plan.map((r, i) => `
+        <div class="goal-row">
+            ${sub.single ? "" : `<div class="field"><label for="goalK-${i}">Art</label><select id="goalK-${i}" onchange="goalSetRow(${i}, 'kind', this.value)">${kinds.map(k => opt(k, KIND_LABELS[k], k === r.kind)).join("")}</select></div>`}
+            <div class="field"><label for="goalW-${i}">Faktor</label><input type="text" id="goalW-${i}" inputmode="decimal" autocomplete="off" value="${factorInputValue(r.w)}" oninput="goalSetRow(${i}, 'w', this.value)"></div>
+            <div class="field"><label for="goalG-${i}">Note</label><select id="goalG-${i}" onchange="goalSetRow(${i}, 'g', this.value)">${opt("?", "Gesucht", r.g === "?")}${[1, 2, 3, 4, 5, 6].map(n => opt(n, `Ich rechne mit ${n}`, r.g === String(n))).join("")}</select></div>
+            <button type="button" class="btn btn-sm goal-del" ${goal.plan.length > 1 ? "" : "disabled"} onclick="goalRemoveRow(${i})" aria-label="Arbeit ${i + 1} entfernen">Entfernen</button>
+        </div>`).join("");
+
+    root.innerHTML = `
+        <div class="card">
+            <div class="form-grid-auto">
+                <div class="field"><label for="goalSub">Fach</label><select id="goalSub" onchange="goalSetSubject(this.value)">${subOpts}</select></div>
+                <div class="field"><label for="goalHalf">Zeitraum</label><select id="goalHalf" onchange="goalSetHalf(this.value)">${halfOpts}</select></div>
+                <div class="field">
+                    <div class="lbl-row"><label for="goalT">Ziel</label>${infoBtn("Endnote 2 heißt: Der Schnitt muss unter 2,50 liegen (bei Runden zur schlechteren Note) beziehungsweise bis 2,50 (zur besseren). Die Rundung stellst du unter Einstellungen ein. Mit Eigener Schnitt gibst du einen genauen Wert vor.", "Ziel")}</div>
+                    <select id="goalT" onchange="goalSetTarget(this.value)">${tOpts}</select>
+                </div>
+                <div class="field" id="goalCustomWrap" ${goal.t === "custom" ? "" : "hidden"}>
+                    <label for="goalC">Ziel-Schnitt</label>
+                    <input type="text" id="goalC" inputmode="decimal" autocomplete="off" value="${esc(goal.c)}" oninput="goalSetCustom(this.value)">
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-head">
+                <h3 class="card-title lbl-row">Geplante Leistungsnachweise ${infoBtn("Trage ein, welche Arbeiten noch kommen. Bei Gesucht berechnet die App, welche Note du dort höchstens haben darfst (bei mehreren gesuchten Arbeiten dieselbe Note in allen). Ich rechne mit … nimmt für eine Arbeit eine feste Note an.", "Geplante Leistungsnachweise")}</h3>
+            </div>
+            <div class="goal-rows">${rows}</div>
+            <div class="toolbar">
+                <button type="button" class="btn btn-sm" onclick="goalAddRow()">+ Weitere Arbeit</button>
+                <button type="button" class="btn btn-sm" onclick="goalReset()">Zurücksetzen</button>
+            </div>
+        </div>
+
+        <div class="card"><div id="goalResult" aria-live="polite"></div></div>`;
+    updateGoalResult();
+}
+
+// ===== Notenverlauf (eigener Tab, alle Fächer) =====
+let histSub = "all";
+const histHidden = new Set();
+
+const dayNum = (iso) => { const d = parseIso(iso); return d ? Math.round(d.getTime() / 86400000) : null; };
+const dayToIso = (n) => isoDate(new Date(n * 86400000 + 43200000));
+const byDateId = (a, b) => String(a.date || "").localeCompare(String(b.date || "")) || (a.id - b.id);
+
+function setHistSubject(v) { histSub = v; renderHistory(); }
+function toggleHistSub(id) {
+    const k = String(id);
+    if (histHidden.has(k)) histHidden.delete(k); else histHidden.add(k);
+    renderHistory();
+}
+
+function historySeries(subs, period) {
+    return subs.map(sub => {
+        const gs = gradesOfPeriod(sub, period).slice().sort(byDateId);
+        const pts = gs.map((g, i) => ({ g, t: dayNum(g.date || dateFromId(g.id) || todayIso()), avg: averageOfGrades(sub, gs.slice(0, i + 1)) }));
+        return { sub, pts };
+    }).filter(s => s.pts.length);
+}
+
+// Gesamtschnitt über alle Fächer nach jedem Datum (Schnitt aus dem jeweils letzten Fachschnitt)
+function historyOverall(series) {
+    const times = [...new Set(series.flatMap(s => s.pts.map(p => p.t)))].sort((a, b) => a - b);
+    return times.map(t => {
+        const vals = series.map(s => { const upTo = s.pts.filter(p => p.t <= t); return upTo.length ? upTo[upTo.length - 1].avg : null; }).filter(v => v !== null);
+        return { t, avg: vals.reduce((a, b) => a + b, 0) / vals.length };
+    });
+}
+
+function historyChartHtml(series, single) {
+    if (!series.length) return `<p class="hint">Noch keine Noten im ${halfLabel()}.</p>`;
+    // Diagramm in Bildschirmbreite zeichnen, damit die Beschriftung lesbar bleibt (Handy)
+    const rootEl = document.getElementById("historyRoot");
+    const avail = rootEl && rootEl.clientWidth ? rootEl.clientWidth - 34 : 720;
+    const W = Math.max(300, Math.min(1100, Math.round(avail)));
+    const H = W < 480 ? 280 : 320, L = 30, R = 14, T = 14, B = 30;
+    const all = series.flatMap(s => s.pts);
+    let t0 = Math.min(...all.map(p => p.t)), t1 = Math.max(...all.map(p => p.t));
+    if (t0 === t1) { t0 -= 3; t1 += 3; }
+    const vis = series.filter(s => !histHidden.has(String(s.sub.id)));
+    const overall = single ? null : historyOverall(series);
+    const vals = [];
+    vis.forEach(s => s.pts.forEach(p => { vals.push(p.avg); if (single) vals.push(p.g.base); }));
+    if (overall) overall.forEach(o => vals.push(o.avg));
+    if (!vals.length) vals.push(3);
+    let lo = Math.max(1, Math.floor(Math.min(...vals) - 0.4)), hi = Math.min(6, Math.ceil(Math.max(...vals) + 0.4));
+    if (hi - lo < 2) { hi = Math.min(6, lo + 2); lo = Math.max(1, hi - 2); }
+    const x = (t) => L + ((t - t0) / (t1 - t0)) * (W - L - R);
+    const y = (v) => T + ((v - lo) / (hi - lo)) * (H - T - B);
+    const pts = (arr) => arr.map(p => `${x(p.t).toFixed(1)},${y(p.avg).toFixed(1)}`).join(" ");
+
+    let grid = "";
+    for (let v = lo; v <= hi; v++) grid += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="gc-grid"/><text x="${L - 8}" y="${y(v) + 3.5}" class="gc-label" text-anchor="end">${v}</text>`;
+    for (let i = 0; i < 5; i++) {
+        const t = t0 + ((t1 - t0) * i) / 4;
+        grid += `<text x="${x(t).toFixed(1)}" y="${H - 8}" class="gc-label" text-anchor="${i === 0 ? "start" : i === 4 ? "end" : "middle"}">${fmtDate(dayToIso(Math.round(t)), false)}</text>`;
+    }
+
+    let lines = "";
+    vis.forEach(s => {
+        const dots = s.pts.map(p => {
+            const tip = `${s.sub.name}: ${p.g.label} · ${KIND_LABELS[p.g.kind] || ""} · ${fmtDate(p.g.date)}${p.g.note ? " · " + p.g.note : ""} · Schnitt danach Ø ${fmt(p.avg, 2)}`;
+            return single
+                ? `<circle class="hl-dot" cx="${x(p.t).toFixed(1)}" cy="${y(p.g.base).toFixed(1)}" r="5"><title>${esc(tip)}</title></circle>`
+                : `<circle class="hl-dot" cx="${x(p.t).toFixed(1)}" cy="${y(p.avg).toFixed(1)}" r="3.2"><title>${esc(tip)}</title></circle>`;
+        }).join("");
+        lines += `<g class="hl-g${scClass(s.sub.color)}" style="${scStyle(s.sub.color)}">${s.pts.length > 1 ? `<polyline class="hl-line" points="${pts(s.pts)}"/>` : ""}${dots}</g>`;
+    });
+    if (overall) {
+        lines += `<g class="hl-all-g">${overall.length > 1 ? `<polyline class="hl-all" points="${pts(overall)}"/>` : ""}${overall.map(o => `<circle class="hl-all-dot" cx="${x(o.t).toFixed(1)}" cy="${y(o.avg).toFixed(1)}" r="4"><title>Gesamtschnitt am ${fmtDate(dayToIso(o.t))}: Ø ${fmt(o.avg, 2)}</title></circle>`).join("")}</g>`;
+    }
+    const last = overall ? overall[overall.length - 1].avg : vis.length ? vis[0].pts[vis[0].pts.length - 1].avg : null;
+    return `<svg class="hist-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Notenverlauf, ${single ? "ein Fach" : "alle Fächer"}${last !== null ? `, zuletzt Ø ${fmt(last, 2)}` : ""}">${grid}${lines}</svg>`;
+}
+
+function renderHistory() {
+    const root = document.getElementById("historyRoot");
+    if (!root) return;
+    if (!subjects.length) {
+        root.innerHTML = `<div class="empty-state"><p><strong>Noch keine Fächer</strong></p><p class="hint">Lege Fächer an, dann erscheint hier dein Notenverlauf.</p></div>`;
+        return;
+    }
+    if (histSub !== "all" && !subjects.some(s => String(s.id) === String(histSub))) histSub = "all";
+    const single = histSub !== "all";
+    const subs = single ? subjects.filter(s => String(s.id) === String(histSub)) : subjects;
+    const series = historySeries(subs, viewHalf);
+    const opts = `<option value="all" ${single ? "" : "selected"}>Alle Fächer</option>` + subjects.map(s => `<option value="${s.id}" ${String(s.id) === String(histSub) ? "selected" : ""}>${esc(s.name)}</option>`).join("");
+    const legend = single ? "" : `<div class="hl-legend" role="group" aria-label="Fächer ein- oder ausblenden">
+        <span class="hl-chip hl-chip-all"><span class="hl-swatch hl-swatch-all"></span>Gesamtschnitt</span>
+        ${series.map(s => `<button type="button" class="hl-chip${scClass(s.sub.color)}" style="${scStyle(s.sub.color)}" aria-pressed="${!histHidden.has(String(s.sub.id))}" onclick="toggleHistSub('${s.sub.id}')"><span class="hl-swatch"></span>${esc(s.sub.name)}</button>`).join("")}
+    </div>`;
+
+    const rows = [];
+    subs.forEach(sub => gradesOfPeriod(sub, viewHalf).forEach(g => rows.push({ sub, g })));
+    rows.sort((a, b) => byDateId(b.g, a.g));
+    const shown = rows.slice(0, 300);
+    const table = rows.length ? `
+        <div class="table-wrap">
+            <table class="hist-table">
+                <thead><tr><th scope="col">Datum</th><th scope="col">Fach</th><th scope="col">Note</th><th scope="col" class="col-extra">Art</th><th scope="col" class="col-extra">Faktor</th><th scope="col">Notiz</th></tr></thead>
+                <tbody>${shown.map(({ sub, g }) => `
+                    <tr>
+                        <td>${fmtDate(g.date)}</td>
+                        <td><span class="subj-dot${scClass(sub.color)}" style="${scStyle(sub.color)}"></span>${esc(sub.name)}</td>
+                        <td><button type="button" class="link-btn" aria-label="Note ${esc(g.label)} in ${esc(sub.name)} bearbeiten" onclick="openGrade(${sub.id}, ${g.id})"><strong>${esc(g.label)}</strong></button></td>
+                        <td class="col-extra">${sub.single ? "–" : KIND_LABELS[g.kind] || ""}</td>
+                        <td class="col-extra">×${fmtFactor(g.weight)}</td>
+                        <td class="note-cell">${esc(g.note || "")}</td>
+                    </tr>`).join("")}</tbody>
+            </table>
+        </div>${rows.length > shown.length ? `<p class="hint">Es werden die letzten ${shown.length} Noten angezeigt.</p>` : ""}` : `<p class="hint">Noch keine Noten im ${halfLabel()}.</p>`;
+
+    root.innerHTML = `
+        <div class="card">
+            <div class="hist-controls">
+                <div class="field hist-field"><label for="histSubject">Fach</label><select id="histSubject" onchange="setHistSubject(this.value)">${opts}</select></div>
+                <p class="hint lbl-row">${halfLabel()} ${infoBtn("Die Linien zeigen, wie sich der Schnitt mit jeder neuen Note verändert. Oben ist die 1. Die dicke Linie ist dein Gesamtschnitt über alle Fächer. Mit den Namen unter dem Diagramm blendest du einzelne Fächer ein oder aus. Bei einem einzelnen Fach siehst du zusätzlich jede Note als Punkt.", "Notenverlauf")}</p>
+            </div>
+            ${historyChartHtml(series, single)}
+            ${legend}
+        </div>
+        <div class="card">
+            <h3 class="card-title lbl-row">Alle Noten ${infoBtn("Alle Noten im gewählten Zeitraum, die neuesten zuerst. Ein Tipp auf die Note öffnet sie zum Bearbeiten.", "Alle Noten")}</h3>
+            ${table}
+        </div>`;
+}
+
+// Bei geänderter Fensterbreite das Diagramm neu in passender Größe zeichnen
+let histResizeTimer = 0;
+window.addEventListener("resize", () => {
+    clearTimeout(histResizeTimer);
+    histResizeTimer = setTimeout(() => { if (currentTab === "history") renderHistory(); }, 150);
+});
+
+// ===== Einstellungen: Fächer =====
+function settingsSubjectHtml(sub, pos) {
+    const kindKeys = kindsFor(sub);
+    const preset = findPreset(sub);
+    const updPlan = preset ? buildPresetPlan(sub, false) : null;
+    const hasUpd = !!(updPlan && updPlan.hasChanges);
+    const total = sub.grades.length;
+    const kindOpts = (cur) => kindKeys.map(k => `<option value="${k}" ${k === cur ? "selected" : ""}>${KIND_LABELS[k]}</option>`).join("");
+    const gradeRows = sub.grades.slice().sort(byDateId).map(g => `
+        <tr>
+            <td><strong>${esc(g.label)}</strong></td>
+            <td>${fmtDate(g.date, false)}</td>
+            ${sub.single ? "" : `<td><select class="inline-sel" aria-label="Art der Note ${esc(g.label)}" onchange="updateGradeKind(${sub.id}, ${g.id}, this.value)">${kindOpts(g.kind)}</select></td>`}
+            <td><input type="text" inputmode="decimal" autocomplete="off" class="inline-num" aria-label="Faktor für Note ${esc(g.label)}" value="${factorInputValue(g.weight)}" onchange="updateGradeWeight(${sub.id}, ${g.id}, this.value)"></td>
+            <td><select class="inline-sel" aria-label="Halbjahr der Note ${esc(g.label)}" onchange="updateGradeHalf(${sub.id}, ${g.id}, this.value)"><option value="1" ${g.hj !== 2 ? "selected" : ""}>1</option><option value="2" ${g.hj === 2 ? "selected" : ""}>2</option></select></td>
+        </tr>`).join("");
+    const meta = [sub.type === "haupt" ? `Hauptfach ${sub.ratio}` : "Nebenfach", `${total} ${total === 1 ? "Note" : "Noten"}`].join(" · ");
+
     return `
-        <details class="panel" ${openGoalPanels.has(sub.id) ? "open" : ""} ontoggle="rememberGoal(${sub.id}, this)">
-            <summary>Zielnote-Rechner</summary>
-            <div class="panel-body">
-                <p class="hint">Welche Note brauchst du noch? Gerechnet mit den Noten im ${halfLabel()}.</p>
-                <div class="form-grid-2">
-                    <div class="field">
-                        <label for="goalT-${sub.id}">Ziel</label>
-                        <select id="goalT-${sub.id}" onchange="calcGoal(${sub.id})">${opts}</select>
-                    </div>
-                    <div class="field" id="goalCustomWrap-${sub.id}" ${p.t === "custom" ? "" : "hidden"}>
-                        <label for="goalC-${sub.id}">Ziel-Schnitt</label>
-                        <input type="text" id="goalC-${sub.id}" inputmode="decimal" autocomplete="off" value="${esc(p.c)}" oninput="calcGoal(${sub.id})">
-                    </div>
-                </div>
-                <div class="form-grid-2">
-                    ${sub.single ? "" : `<div class="field">
-                        <label for="goalK-${sub.id}">Art der nächsten Note</label>
-                        <select id="goalK-${sub.id}" onchange="calcGoal(${sub.id}, true)">${kindOpts}</select>
-                    </div>`}
-                    <div class="field">
-                        <label for="goalW-${sub.id}">Faktor</label>
-                        <input type="text" id="goalW-${sub.id}" inputmode="decimal" autocomplete="off" value="${factorInputValue(p.w)}" oninput="calcGoal(${sub.id})">
+        <details class="set-sub" id="set-sub-${sub.id}" ${openWeightPanels.has(sub.id) ? "open" : ""} ontoggle="rememberPanel(${sub.id}, this)">
+            <summary>
+                <span class="subj-badge${scClass(sub.color)}" style="${scStyle(sub.color)}" aria-hidden="true">${iconHtml(sub.icon, sub.name)}</span>
+                <span class="set-sub-text"><span class="set-sub-name">${esc(sub.name)}</span><span class="set-sub-meta">${esc(meta)}${hasUpd ? ` <span class="update-badge">Update</span>` : ""}</span></span>
+                <span class="chevron" aria-hidden="true"></span>
+            </summary>
+            <div class="set-sub-body">
+                <div class="set-row">
+                    <div class="set-label"><span class="set-name">Farbe &amp; Icon</span></div>
+                    <div class="set-control">
+                        <span class="subj-badge${scClass(sub.color)}" style="${scStyle(sub.color)}" aria-hidden="true">${iconHtml(sub.icon, sub.name)}</span>
+                        <button type="button" class="btn btn-sm" onclick="openAppearance(${sub.id})">Ändern</button>
                     </div>
                 </div>
-                <div class="goal-out" id="goalOut-${sub.id}" aria-live="polite">${goalResultHtml(sub)}</div>
+                ${preset ? `
+                <div class="set-row">
+                    <div class="set-label"><span class="set-name">Vorlage „${esc(preset.name)}“</span> ${infoBtn("Gleicht dieses Fach mit der aktuellen Vorlage ab. Du siehst vorher, was sich ändert: Einstellungen, Standard-Faktoren und die Faktoren bereits eingetragener Noten. Deine Notenwerte bleiben unverändert.", "Vorlage")}</div>
+                    <div class="set-control"><button type="button" class="btn btn-sm${hasUpd ? " btn-primary" : ""}" onclick="openPresetUpdate(${sub.id})">${hasUpd ? "Fach aktualisieren" : "Mit Vorlage abgleichen"}</button></div>
+                </div>` : ""}
+                <div class="set-row">
+                    <div class="set-label">
+                        <label class="checkbox-row"><input type="checkbox" ${sub.notAdvancement ? "checked" : ""} onchange="toggleSubjectNotAdv(${sub.id})"><span class="set-name">Kein Vorrückungsfach</span></label>
+                        ${infoBtn("Das Fach zählt dann nicht für die Vorrückungs-Warnung und nicht für den Vorrückungs-Schnitt.", "Kein Vorrückungsfach")}
+                    </div>
+                </div>
+                ${sub.type === "haupt" ? `
+                <div class="set-row">
+                    <div class="set-label"><label class="set-name" for="ratio-${sub.id}">Verhältnis Schulaufgabe : kleiner LN</label> ${infoBtn("Wie stark die Schulaufgaben im Vergleich zu den kleinen Leistungsnachweisen (schriftlich und mündlich zusammen) zählen, zum Beispiel 2 : 1.", "Verhältnis")}</div>
+                    <div class="set-control">
+                        <select id="ratio-${sub.id}" onchange="updateSubjectRatio(${sub.id}, this.value)">
+                            <option value="2:1" ${sub.ratio === "2:1" ? "selected" : ""}>2 : 1</option>
+                            <option value="1:1" ${sub.ratio === "1:1" ? "selected" : ""}>1 : 1</option>
+                        </select>
+                    </div>
+                </div>` : ""}
+                <div class="set-block">
+                    <div class="set-label"><span class="set-name">Standard-Faktor für neue Noten</span> ${infoBtn("Dieser Faktor wird beim Eintragen vorausgewählt. Auch ⅓ und ⅔ gehen: 0,33 oder 1/3 und 0,66 oder 2/3. Mit dem Knopf übernimmst du die Werte auch für bereits eingetragene Noten.", "Standard-Faktor")}</div>
+                    <div class="factor-grid">
+                        ${kindKeys.map(k => `
+                        <div class="field">
+                            <label for="defW-${sub.id}-${k}">${sub.single ? "Faktor" : KIND_LABELS[k]}</label>
+                            <input type="text" inputmode="decimal" autocomplete="off" id="defW-${sub.id}-${k}" value="${factorInputValue(defaultWeight(sub, k))}" onchange="updateDefaultWeight(${sub.id}, '${k}', this.value)">
+                        </div>`).join("")}
+                    </div>
+                    ${total ? `<button type="button" class="btn btn-sm" onclick="applyDefaultsToAll(${sub.id})">Auf vorhandene Noten übertragen</button>` : ""}
+                </div>
+                ${total ? `
+                <div class="set-block">
+                    <div class="set-label"><span class="set-name">Alle Noten dieses Fachs</span> ${infoBtn("Hier kannst du bei jeder Note Art, Faktor und Halbjahr ändern. Datum und Notiz änderst du mit einem Tipp auf die Note.", "Noten")}</div>
+                    <div class="table-wrap">
+                        <table>
+                            <thead><tr><th>Note</th><th>Datum</th>${sub.single ? "" : "<th>Art</th>"}<th>Faktor</th><th>HJ</th></tr></thead>
+                            <tbody>${gradeRows}</tbody>
+                        </table>
+                    </div>
+                </div>` : ""}
+                ${subjectSort === "manual" && subjects.length > 1 ? `
+                <div class="set-row">
+                    <div class="set-label"><span class="set-name">Reihenfolge</span></div>
+                    <div class="set-control">
+                        <button type="button" class="btn btn-sm" ${pos > 0 ? "" : "disabled"} onclick="moveSubject(${sub.id}, -1)">↑ Nach oben</button>
+                        <button type="button" class="btn btn-sm" ${pos < subjects.length - 1 ? "" : "disabled"} onclick="moveSubject(${sub.id}, 1)">↓ Nach unten</button>
+                    </div>
+                </div>` : ""}
+                <div class="set-row">
+                    <div class="set-label"></div>
+                    <div class="set-control"><button type="button" class="btn btn-sm btn-danger" onclick="deleteSubject(${sub.id})">Fach löschen</button></div>
+                </div>
             </div>
         </details>`;
 }
 
-function calcGoal(subId, kindChanged) {
-    const sub = subjects.find(s => s.id === subId);
-    const T = document.getElementById(`goalT-${subId}`);
-    if (!sub || !T) return;
-    const C = document.getElementById(`goalC-${subId}`);
-    const K = document.getElementById(`goalK-${subId}`);
-    const W = document.getElementById(`goalW-${subId}`);
-    if (kindChanged && K && W) W.value = factorInputValue(defaultWeight(sub, K.value));
-    goalState.set(subId, { t: T.value, c: C ? C.value : "", kind: K ? K.value : undefined, w: W ? parseFactor(W.value) : undefined });
-    const wrap = document.getElementById(`goalCustomWrap-${subId}`);
-    if (wrap) wrap.hidden = T.value !== "custom";
-    const out = document.getElementById(`goalOut-${subId}`);
-    if (out) out.innerHTML = goalResultHtml(sub);
+function renderSettingsSubjects() {
+    const el = document.getElementById("settingsSubjects");
+    if (!el) return;
+    el.innerHTML = subjects.length
+        ? subjects.map((s, i) => settingsSubjectHtml(s, i)).join("")
+        : `<p class="hint">Noch keine Fächer. Mit „+ Fach“ legst du das erste an.</p>`;
 }
 
-// ===== Notenverlauf (Grafik) =====
-const openChartPanels = new Set();
-function rememberChart(subId, el) { if (el.open) openChartPanels.add(subId); else openChartPanels.delete(subId); }
-
-function chartPanelHtml(sub, grades) {
-    let inner;
-    if (grades.length === 0) {
-        inner = `<p class="hint">Noch keine Noten im ${halfLabel()}.</p>`;
-    } else {
-        const arr = grades.slice().sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")) || (a.id - b.id));
-        const W = 360, H = 170, L = 24, R = 12, T = 12, B = 26;
-        const n = arr.length;
-        const x = (i) => (n === 1 ? L + (W - L - R) / 2 : L + i * ((W - L - R) / (n - 1)));
-        const y = (v) => T + ((v - 1) / 5) * (H - T - B);
-        const avgs = arr.map((_, i) => averageOfGrades(sub, arr.slice(0, i + 1)));
-        const lines = [1, 2, 3, 4, 5, 6].map(v =>
-            `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="gc-grid"/><text x="${L - 6}" y="${y(v) + 3}" class="gc-label" text-anchor="end">${v}</text>`
-        ).join("");
-        const avgLine = n > 1 ? `<polyline class="gc-avg" points="${avgs.map((a, i) => `${x(i).toFixed(1)},${y(a).toFixed(1)}`).join(" ")}"/>` : "";
-        const dots = arr.map((g, i) => {
-            const tip = `${g.label} · ${KIND_LABELS[g.kind] || ""} · ${fmtDate(g.date)}${g.note ? " · " + g.note : ""}`;
-            return `<circle class="gc-dot" cx="${x(i).toFixed(1)}" cy="${y(g.base).toFixed(1)}" r="5"><title>${esc(tip)}</title></circle>`;
-        }).join("");
-        const d0 = fmtDate(arr[0].date, false), d1 = fmtDate(arr[n - 1].date, false);
-        const axis = n > 1
-            ? `<text x="${L}" y="${H - 8}" class="gc-label">${d0}</text><text x="${W - R}" y="${H - 8}" class="gc-label" text-anchor="end">${d1}</text>`
-            : `<text x="${x(0)}" y="${H - 8}" class="gc-label" text-anchor="middle">${d0}</text>`;
-        inner = `
-            <svg class="grade-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Notenverlauf mit ${n} Noten, aktueller Schnitt ${fmt(avgs[n - 1], 2)}">${lines}${avgLine}${dots}${axis}</svg>
-            <p class="hint chart-legend"><span class="lg-dot"></span> Note &nbsp; <span class="lg-line"></span> Schnitt nach der jeweiligen Note · 1 oben, 6 unten</p>`;
-    }
-    return `<details class="panel subject-chart" ${openChartPanels.has(sub.id) ? "open" : ""} ontoggle="rememberChart(${sub.id}, this)"><summary>Notenverlauf</summary><div class="panel-body">${inner}</div></details>`;
+function goToSubjectSettings(subId) {
+    openWeightPanels.add(subId);
+    switchTab("settings");
+    requestAnimationFrame(() => {
+        const el = document.getElementById(`set-sub-${subId}`);
+        if (!el) return;
+        el.open = true;
+        el.scrollIntoView({ block: "start", behavior: "smooth" });
+        const sm = el.querySelector("summary");
+        if (sm) sm.focus({ preventScroll: true });
+    });
 }
 
 // ===== Note bearbeiten (Datum, Notiz, Art, Faktor, Halbjahr) =====
@@ -1432,8 +1815,11 @@ async function handleSession(session) {
         subjects = [];
         openSubjects.clear();
         lastKind.clear();
+        openWeightPanels.clear();
+        goal = { subId: null, half: null, t: null, c: "", plan: [] };
+        histSub = "all";
+        histHidden.clear();
         renderSubjects();
-        renderArchive();
         showAuth();
     }
 }
@@ -1464,7 +1850,6 @@ async function handleAuthSubmit(event) {
 }
 
 async function handleLogout() {
-    closeDialog("menuDialog");
     await flushCloudState();
     if (sbClient) await sbClient.auth.signOut();
 }
@@ -1507,7 +1892,6 @@ function getLocalModified() {
 async function pullCloudState() {
     loadSubjects();
     renderSubjects();
-    renderArchive();
     if (!sbClient || !currentUser || !currentUser.id) return;
     try {
         const { data, error } = await sbClient.from("user_noten_daten")
@@ -1527,7 +1911,6 @@ async function pullCloudState() {
         }
         if (Array.isArray(data.archive)) localStorage.setItem(skey("archive"), JSON.stringify(data.archive));
         renderSubjects();
-        renderArchive();
     } catch (e) { console.warn("Cloud-Laden fehlgeschlagen:", e.message || e); }
 }
 
@@ -1566,6 +1949,8 @@ window.addEventListener("beforeinstallprompt", (e) => {
     deferredInstallPrompt = e;
     const btn = document.getElementById("installBtn");
     if (btn) btn.style.display = "inline-block";
+    const hint = document.getElementById("installHint");
+    if (hint) hint.style.display = "none";
 });
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -1583,12 +1968,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
 // --- NAVIGATION ---
 function switchTab(tabName) {
+    currentTab = tabName;
+    hideInfo();
+    closeCs();
     document.querySelectorAll(".tab-view").forEach(sec => sec.classList.remove("active"));
     document.querySelectorAll(".nav-btn").forEach(b => { b.classList.remove("active"); b.removeAttribute("aria-current"); });
     document.getElementById("view-" + tabName)?.classList.add("active");
     const btn = document.querySelector(`.nav-btn[data-tab="${tabName}"]`);
     btn?.classList.add("active");
     btn?.setAttribute("aria-current", "page");
+    refreshActiveTab();
     window.scrollTo(0, 0);
 }
 
@@ -1629,6 +2018,265 @@ function toast(msg) {
 
 window.addEventListener("offline", () => toast("Offline – Änderungen werden lokal gespeichert"));
 window.addEventListener("online", () => toast("Wieder online"));
+
+// ===== Info-Symbole (kleines rundes "i" mit Popup) =====
+let infoBtnActive = null;
+let infoPinned = false;
+
+function infoBtn(text, label) {
+    return `<button type="button" class="info-btn" data-info="${esc(text)}" aria-label="Info${label ? ": " + esc(label) : ""}" aria-expanded="false">i</button>`;
+}
+
+function showInfo(btn, pin) {
+    const pop = document.getElementById("infoPop");
+    if (!pop) return;
+    if (infoBtnActive && infoBtnActive !== btn) infoBtnActive.setAttribute("aria-expanded", "false");
+    infoBtnActive = btn;
+    infoPinned = !!pin;
+    pop.textContent = btn.dataset.info || "";
+    btn.setAttribute("aria-expanded", "true");
+    btn.setAttribute("aria-describedby", "infoPop");
+    pop.style.visibility = "hidden";
+    pop.style.left = "0px";
+    pop.style.top = "0px";
+    try { if (!pop.matches(":popover-open")) pop.showPopover(); } catch { pop.classList.add("open"); }
+    const r = btn.getBoundingClientRect();
+    const w = pop.offsetWidth, h = pop.offsetHeight, m = 8;
+    const x = Math.min(Math.max(m, r.left + r.width / 2 - w / 2), window.innerWidth - w - m);
+    let y = r.bottom + 8;
+    if (y + h > window.innerHeight - m) y = Math.max(m, r.top - h - 8);
+    pop.style.left = x + "px";
+    pop.style.top = y + "px";
+    pop.style.visibility = "visible";
+}
+
+function hideInfo() {
+    const pop = document.getElementById("infoPop");
+    if (infoBtnActive) {
+        infoBtnActive.setAttribute("aria-expanded", "false");
+        infoBtnActive.removeAttribute("aria-describedby");
+    }
+    infoBtnActive = null;
+    infoPinned = false;
+    if (!pop) return;
+    try { if (pop.matches(":popover-open")) pop.hidePopover(); } catch { /* ältere Browser */ }
+    pop.classList.remove("open");
+}
+
+const infoTarget = (e) => (e.target && e.target.closest ? e.target.closest(".info-btn") : null);
+
+document.addEventListener("click", (e) => {
+    const b = infoTarget(e);
+    if (b) {
+        e.preventDefault();   // z. B. in <summary> nichts auf-/zuklappen
+        if (infoBtnActive === b && infoPinned) hideInfo(); else showInfo(b, true);
+        return;
+    }
+    if (infoBtnActive) hideInfo();
+});
+document.addEventListener("mouseover", (e) => {
+    if (!window.matchMedia("(hover: hover)").matches) return;
+    const b = infoTarget(e);
+    if (b && b !== infoBtnActive) showInfo(b, false);
+});
+document.addEventListener("mouseout", (e) => {
+    const b = infoTarget(e);
+    if (b && b === infoBtnActive && !infoPinned && !(e.relatedTarget && b.contains(e.relatedTarget))) hideInfo();
+});
+document.addEventListener("focusin", (e) => { const b = infoTarget(e); if (b && b !== infoBtnActive) showInfo(b, false); });
+document.addEventListener("focusout", (e) => { const b = infoTarget(e); if (b && b === infoBtnActive && !infoPinned) hideInfo(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && infoBtnActive) hideInfo(); });
+window.addEventListener("scroll", () => { if (infoBtnActive) hideInfo(); }, true);
+window.addEventListener("resize", () => { if (infoBtnActive) hideInfo(); });
+
+// ===== Eigene Auswahlfelder (Desktop) =====
+// Der gewählte Eintrag ist ein normaler Button und nutzt dadurch garantiert dieselbe Schrift
+// wie alle anderen Elemente. Auf Touch-Geräten bleibt das System-Auswahlfeld.
+const CS_ENABLED = window.matchMedia("(pointer: fine)").matches;
+let csOpen = null;
+let csUid = 0;
+
+function closeCs() { if (csOpen) csOpen.close(); }
+
+function enhanceSelect(sel) {
+    if (!CS_ENABLED || sel.dataset.cs) return;
+    sel.dataset.cs = "1";
+    const wrap = document.createElement("div");
+    wrap.className = "cs" + (sel.classList.contains("inline-sel") ? " cs-sm" : "");
+    sel.parentNode.insertBefore(wrap, sel);
+    wrap.appendChild(sel);
+    sel.classList.add("cs-native");
+    sel.tabIndex = -1;
+    sel.setAttribute("aria-hidden", "true");
+
+    const id = "cs" + (++csUid);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "cs-btn";
+    btn.id = id + "-btn";
+    btn.setAttribute("aria-haspopup", "listbox");
+    btn.setAttribute("aria-expanded", "false");
+    const val = document.createElement("span");
+    val.className = "cs-value";
+    const chev = document.createElement("span");
+    chev.className = "cs-chev";
+    chev.setAttribute("aria-hidden", "true");
+    btn.append(val, chev);
+
+    const list = document.createElement("ul");
+    list.className = "cs-list";
+    list.id = id + "-list";
+    list.setAttribute("role", "listbox");
+    list.setAttribute("popover", "manual");
+    list.tabIndex = -1;
+    btn.setAttribute("aria-controls", list.id);
+    wrap.append(btn, list);
+
+    const lab = sel.id ? document.querySelector(`label[for="${sel.id}"]`) : null;
+    if (lab) {
+        if (!lab.id) lab.id = id + "-lab";
+        btn.setAttribute("aria-labelledby", `${lab.id} ${btn.id}`);
+    } else if (sel.getAttribute("aria-label")) {
+        btn.setAttribute("aria-label", sel.getAttribute("aria-label"));
+    }
+
+    const sync = () => {
+        const o = sel.options[sel.selectedIndex];
+        val.textContent = o ? o.textContent : "";
+        btn.disabled = sel.disabled;
+    };
+    // Programmatisches sel.value = … soll die Anzeige mitziehen
+    const dVal = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+    Object.defineProperty(sel, "value", { configurable: true, get() { return dVal.get.call(this); }, set(v) { dVal.set.call(this, v); sync(); } });
+    const dIdx = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "selectedIndex");
+    Object.defineProperty(sel, "selectedIndex", { configurable: true, get() { return dIdx.get.call(this); }, set(v) { dIdx.set.call(this, v); sync(); } });
+    sel.addEventListener("change", sync);
+    new MutationObserver(sync).observe(sel, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"], characterData: true });
+    sel.addEventListener("focus", () => btn.focus());
+    sync();
+
+    let active = -1;
+    let typed = "";
+    let typedTimer = 0;
+    const items = () => [...list.children];
+    const isOpen = () => btn.getAttribute("aria-expanded") === "true";
+
+    const build = () => {
+        list.innerHTML = "";
+        [...sel.options].forEach((o, i) => {
+            const li = document.createElement("li");
+            li.setAttribute("role", "option");
+            li.id = `${id}-o${i}`;
+            li.dataset.index = String(i);
+            li.setAttribute("aria-selected", String(o.selected));
+            if (o.disabled) li.setAttribute("aria-disabled", "true");
+            li.textContent = o.textContent;
+            list.appendChild(li);
+        });
+    };
+    const setActive = (i) => {
+        items().forEach((li, k) => li.classList.toggle("active", k === i));
+        active = i;
+        const li = items()[i];
+        if (li) { btn.setAttribute("aria-activedescendant", li.id); li.scrollIntoView({ block: "nearest" }); }
+    };
+    const place = () => {
+        const r = btn.getBoundingClientRect();
+        list.style.minWidth = r.width + "px";
+        list.style.maxHeight = Math.min(320, window.innerHeight * 0.6) + "px";
+        const h = list.offsetHeight, w = list.offsetWidth;
+        let top = r.bottom + 4;
+        if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 4);
+        const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
+        list.style.left = left + "px";
+        list.style.top = top + "px";
+    };
+    const close = () => {
+        btn.setAttribute("aria-expanded", "false");
+        btn.removeAttribute("aria-activedescendant");
+        wrap.classList.remove("open");
+        try { if (list.matches(":popover-open")) list.hidePopover(); } catch { /* ältere Browser */ }
+        list.classList.remove("open");
+        if (csOpen && csOpen.close === close) csOpen = null;
+    };
+    const open = () => {
+        if (sel.disabled) return;
+        closeCs();
+        hideInfo();
+        build();
+        csOpen = { close };
+        btn.setAttribute("aria-expanded", "true");
+        wrap.classList.add("open");
+        try { list.showPopover(); } catch { list.classList.add("open"); }
+        place();
+        setActive(sel.selectedIndex);
+    };
+    const choose = (i) => {
+        const o = sel.options[i];
+        if (!o || o.disabled) return;
+        close();
+        if (sel.selectedIndex !== i) {
+            sel.selectedIndex = i;
+            sel.dispatchEvent(new Event("input", { bubbles: true }));
+            sel.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        btn.focus();
+    };
+
+    btn.addEventListener("click", () => (isOpen() ? close() : open()));
+    btn.addEventListener("blur", () => { if (isOpen()) close(); });
+    btn.addEventListener("keydown", (e) => {
+        const n = sel.options.length;
+        if (!isOpen()) {
+            if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) { e.preventDefault(); open(); return; }
+        } else {
+            if (e.key === "ArrowDown") { e.preventDefault(); setActive(Math.min(n - 1, active + 1)); return; }
+            if (e.key === "ArrowUp") { e.preventDefault(); setActive(Math.max(0, active - 1)); return; }
+            if (e.key === "Home") { e.preventDefault(); setActive(0); return; }
+            if (e.key === "End") { e.preventDefault(); setActive(n - 1); return; }
+            if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(active); return; }
+            if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); return; }
+            if (e.key === "Tab") { close(); return; }
+        }
+        if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== " ") {   // Tippen springt zum Eintrag
+            typed += e.key.toLowerCase();
+            clearTimeout(typedTimer);
+            typedTimer = setTimeout(() => { typed = ""; }, 600);
+            const opts = [...sel.options];
+            const start = isOpen() ? active : sel.selectedIndex;
+            const found = opts.findIndex((o, k) => k > start && o.textContent.trim().toLowerCase().startsWith(typed)) >= 0
+                ? opts.findIndex((o, k) => k > start && o.textContent.trim().toLowerCase().startsWith(typed))
+                : opts.findIndex(o => o.textContent.trim().toLowerCase().startsWith(typed));
+            if (found >= 0) { if (isOpen()) setActive(found); else choose(found); }
+        }
+    });
+    list.addEventListener("pointerdown", (e) => e.preventDefault());   // Fokus bleibt am Button
+    list.addEventListener("pointermove", (e) => {
+        const li = e.target.closest && e.target.closest("[role=option]");
+        if (li) setActive(Number(li.dataset.index));
+    });
+    list.addEventListener("click", (e) => {
+        const li = e.target.closest && e.target.closest("[role=option]");
+        if (li) choose(Number(li.dataset.index));
+    });
+}
+
+function enhanceAllSelects(root) {
+    if (!CS_ENABLED) return;
+    (root || document).querySelectorAll("select:not([data-cs])").forEach(enhanceSelect);
+}
+
+if (CS_ENABLED) {
+    let csScheduled = false;
+    new MutationObserver(() => {
+        if (csScheduled) return;
+        csScheduled = true;
+        queueMicrotask(() => { csScheduled = false; enhanceAllSelects(); });
+    }).observe(document.body, { childList: true, subtree: true });
+    document.addEventListener("pointerdown", (e) => { if (csOpen && !(e.target.closest && e.target.closest(".cs"))) closeCs(); }, true);
+    window.addEventListener("scroll", (e) => { if (csOpen && !(e.target.closest && e.target.closest(".cs-list"))) closeCs(); }, true);
+    window.addEventListener("resize", closeCs);
+}
 
 // --- HILFSFUNKTIONEN ---
 function esc(s) {
@@ -1833,6 +2481,10 @@ function deleteSubject(subId) {
     if (!confirm("Fach samt allen Noten löschen?")) return;
     openSubjects.delete(subId);
     lastKind.delete(subId);
+    if (String(goal.subId) === String(subId)) goal.subId = null;
+    histHidden.delete(String(subId));
+    if (String(histSub) === String(subId)) histSub = "all";
+    openWeightPanels.delete(subId);
     subjects = subjects.filter(s => s.id !== subId);
     saveSubjects();
     renderSubjects();
@@ -2215,7 +2867,15 @@ function updateToggleAllBtn() {
     btn.textContent = allOpen ? "Alle zuklappen" : "Alle aufklappen";
 }
 
-function renderSubjects() {
+let currentTab = "subjects";
+
+function refreshActiveTab() {
+    if (currentTab === "settings") renderSettingsSubjects();
+    else if (currentTab === "history") renderHistory();
+    else if (currentTab === "goal") renderGoalTab();
+}
+
+function renderSubjectsList() {
     const container = document.getElementById("subjectsContainer");
     const allAvgs = [];
     const advAvgs = [];
@@ -2233,7 +2893,7 @@ function renderSubjects() {
                 <button type="button" class="btn btn-primary" onclick="openDialog('addSubjectDialog')">Fach hinzufügen</button>
             </div>`;
     } else {
-        container.innerHTML = getSortedSubjects().map(({ s: sub, i: pos, avg }) => {
+        container.innerHTML = getSortedSubjects().map(({ s: sub, avg }) => {
             if (avg !== null) {
                 allAvgs.push(avg);
                 if (!sub.notAdvancement) advAvgs.push(avg);
@@ -2241,9 +2901,8 @@ function renderSubjects() {
 
             const isOpen = openSubjects.has(sub.id);
             const canDrag = subjectSort === "manual" && subjects.length > 1;
-            const gradesView = sub.grades.filter(g => viewHalf === "all" || g.hj === Number(viewHalf));
+            const gradesView = gradesOfPeriod(sub);
             const n = gradesView.length;
-            const total = sub.grades.length;
             const kindKeys = kindsFor(sub);
             const wanted = lastKind.get(sub.id);
             const curKind = kindKeys.includes(wanted) ? wanted : kindKeys[0];
@@ -2266,21 +2925,14 @@ function renderSubjects() {
                     </span>`;
             }).join("");
 
-            const weightRows = gradesView.map(g => `
-                <tr>
-                    <td><strong>${esc(g.label)}</strong></td>
-                    ${sub.single ? "" : `<td><select class="inline-sel" aria-label="Art der Note ${esc(g.label)}" onchange="updateGradeKind(${sub.id}, ${g.id}, this.value)">${
-                        kindKeys.map(k => `<option value="${k}" ${k === g.kind ? "selected" : ""}>${KIND_LABELS[k]}</option>`).join("")
-                    }</select></td>`}
-                    <td><input type="text" inputmode="decimal" autocomplete="off" class="inline-num" aria-label="Faktor für Note ${esc(g.label)}" value="${factorInputValue(g.weight)}" onchange="updateGradeWeight(${sub.id}, ${g.id}, this.value)"></td>
-                    <td><select class="inline-sel" aria-label="Halbjahr der Note ${esc(g.label)}" onchange="updateGradeHalf(${sub.id}, ${g.id}, this.value)"><option value="1" ${g.hj !== 2 ? "selected" : ""}>1</option><option value="2" ${g.hj === 2 ? "selected" : ""}>2</option></select></td>
-                </tr>`).join("");
-
             const subLine = [
                 sub.type === "haupt" ? `Hauptfach ${sub.ratio}` : "Nebenfach",
                 `${n} ${n === 1 ? "Note" : "Noten"}`,
                 sub.notAdvancement ? "nicht vorrückungsrelevant" : ""
             ].filter(Boolean).join(" · ");
+
+            const factorInfo = infoBtn("Wie stark die Note zählt. Auch ⅓ und ⅔ sind möglich: 0,33 oder 1/3 und 0,66 oder 2/3.", "Faktor");
+            const dateInfo = infoBtn(halfCfg.auto ? "Das Halbjahr ergibt sich aus dem Datum." : "Die Note kommt ins gewählte Halbjahr.", "Datum und Notiz");
 
             return `
                 <article class="subject-card${isOpen ? " is-open" : ""}${scClass(sub.color)}" id="subj-${sub.id}" data-id="${sub.id}" style="${scStyle(sub.color)}">
@@ -2312,91 +2964,24 @@ function renderSubjects() {
                                 <select id="kindSel-${sub.id}" onchange="onKindChange(${sub.id})">${kindOptions}</select>
                             </div>`}
                             <div class="field">
-                                <label for="weightInp-${sub.id}">Faktor</label>
+                                <div class="lbl-row"><label for="weightInp-${sub.id}">Faktor</label>${factorInfo}</div>
                                 <input type="text" id="weightInp-${sub.id}" inputmode="decimal" autocomplete="off" value="${factorInputValue(defW)}">
                             </div>
                             <button type="button" class="btn btn-primary add-btn" onclick="addGradeToSubject(${sub.id})" aria-label="Note zu ${esc(sub.name)} eintragen">Eintragen</button>
                         </div>
                         <details class="panel add-more">
-                            <summary>Datum &amp; Notiz (optional)</summary>
+                            <summary><span class="lbl-row">Datum &amp; Notiz (optional) ${dateInfo}</span></summary>
                             <div class="panel-body">
                                 <div class="form-grid-2">
                                     <div class="field"><label for="gradeDate-${sub.id}">Datum</label><input type="date" id="gradeDate-${sub.id}" value="${todayIso()}"></div>
                                     <div class="field"><label for="gradeNote-${sub.id}">Notiz</label><input type="text" id="gradeNote-${sub.id}" maxlength="200" autocomplete="off"></div>
                                 </div>
-                                <p class="hint">${halfCfg.auto ? "Das Halbjahr ergibt sich aus dem Datum." : "Die Note kommt ins gewählte Halbjahr."}</p>
                             </div>
                         </details>`}
 
-                        <p class="hint tend-hint">Faktoren wie 0,33 und 0,66 zählen als ⅓ und ⅔.</p>
-
-                        ${chartPanelHtml(sub, gradesView)}
-                        ${goalPanelHtml(sub)}
-
-                        <details class="panel subject-settings" ${openWeightPanels.has(sub.id) ? "open" : ""} ontoggle="rememberPanel(${sub.id}, this)">
-                            <summary>Einstellungen</summary>
-                            <div class="panel-body">
-                                <div class="setting-row">
-                                    <span class="setting-label">Aussehen</span>
-                                    <div class="appearance-row">
-                                        <span class="subj-badge${scClass(sub.color)}" style="${scStyle(sub.color)}" aria-hidden="true">${iconHtml(sub.icon, sub.name)}</span>
-                                        <button type="button" class="btn btn-sm" onclick="openAppearance(${sub.id})">Farbe &amp; Icon ändern</button>
-                                    </div>
-                                </div>
-                                ${preset ? `
-                                    <div class="setting-row">
-                                        <span class="setting-label">Vorlage</span>
-                                        <div class="preset-link">
-                                            <span class="hint">Aus Vorlage „${esc(preset.name)}“${hasUpd ? " · Änderungen verfügbar" : ""}</span>
-                                            <button type="button" class="btn btn-sm${hasUpd ? " btn-primary" : ""}" onclick="openPresetUpdate(${sub.id})">Fach aktualisieren</button>
-                                        </div>
-                                    </div>` : ""}
-                                <div class="setting-row">
-                                    <label class="checkbox-row">
-                                        <input type="checkbox" ${sub.notAdvancement ? "checked" : ""} onchange="toggleSubjectNotAdv(${sub.id})">
-                                        <span>Kein Vorrückungsfach</span>
-                                    </label>
-                                </div>
-                                ${sub.type === "haupt" ? `
-                                    <div class="setting-row">
-                                        <label for="ratio-${sub.id}">Verhältnis Schulaufgabe : kleiner LN</label>
-                                        <select id="ratio-${sub.id}" onchange="updateSubjectRatio(${sub.id}, this.value)">
-                                            <option value="2:1" ${sub.ratio === "2:1" ? "selected" : ""}>2 : 1</option>
-                                            <option value="1:1" ${sub.ratio === "1:1" ? "selected" : ""}>1 : 1</option>
-                                        </select>
-                                    </div>` : ""}
-                                <div class="setting-row">
-                                    <span class="setting-label">Standard-Faktor für neue Noten</span>
-                                    <div class="factor-grid">
-                                        ${kindKeys.map(k => `
-                                            <div class="field">
-                                                <label for="defW-${sub.id}-${k}">${sub.single ? "Faktor" : KIND_LABELS[k]}</label>
-                                                <input type="text" inputmode="decimal" autocomplete="off" id="defW-${sub.id}-${k}" value="${factorInputValue(defaultWeight(sub, k))}" onchange="updateDefaultWeight(${sub.id}, '${k}', this.value)">
-                                            </div>`).join("")}
-                                    </div>
-                                    ${total ? `<button type="button" class="btn btn-sm" onclick="applyDefaultsToAll(${sub.id})">Auf vorhandene Noten übertragen</button>` : ""}
-                                </div>
-                                ${n ? `
-                                    <div class="setting-row">
-                                        <span class="setting-label">Faktoren der Noten</span>
-                                        <div class="table-wrap">
-                                            <table>
-                                                <thead><tr><th>Note</th>${sub.single ? "" : "<th>Art</th>"}<th>Faktor</th><th>HJ</th></tr></thead>
-                                                <tbody>${weightRows}</tbody>
-                                            </table>
-                                        </div>
-                                    </div>` : ""}
-                                ${subjectSort === "manual" && subjects.length > 1 ? `
-                                    <div class="setting-row">
-                                        <span class="setting-label">Reihenfolge</span>
-                                        <div class="toolbar" style="margin-bottom:0;">
-                                            <button type="button" class="btn btn-sm" ${pos > 0 ? "" : "disabled"} onclick="moveSubject(${sub.id}, -1)">↑ Nach oben</button>
-                                            <button type="button" class="btn btn-sm" ${pos < subjects.length - 1 ? "" : "disabled"} onclick="moveSubject(${sub.id}, 1)">↓ Nach unten</button>
-                                        </div>
-                                    </div>` : ""}
-                                <button type="button" class="btn btn-danger btn-block" onclick="deleteSubject(${sub.id})">Fach löschen</button>
-                            </div>
-                        </details>
+                        <div class="card-links">
+                            <button type="button" class="btn btn-sm btn-ghost" onclick="goToSubjectSettings(${sub.id})">Fach-Einstellungen</button>
+                        </div>
                     </div>
                 </article>`;
         }).join("");
@@ -2428,26 +3013,35 @@ function renderSubjects() {
     renderAmpel();
 }
 
+// Zeichnet die Fächerliste und, falls gerade offen, den aktiven Reiter neu
+function renderSubjects() {
+    renderSubjectsList();
+    refreshActiveTab();
+}
+
 // --- VERTEILUNG ---
 const distCats = ["open", "open", "open", "open", "open", "open"];
 const distExact = [null, null, null, null, null, null];
 
-function renderDistFilters() {
+function renderDistCatGrid() {
     const catG = document.getElementById("distCatGrid");
-    const exG = document.getElementById("distExactGrid");
-    if (!catG || !exG) return;
-
+    if (!catG) return;
     catG.innerHTML = distCats.map((st, i) => {
         const lbl = st === "must" ? "≥1×" : (st === "none" ? "0×" : "?");
         const txt = st === "must" ? "mindestens einmal" : (st === "none" ? "ausgeschlossen" : "offen");
         const cls = st === "must" ? "cat-pill state-must" : (st === "none" ? "cat-pill state-none" : "cat-pill");
         return `<button type="button" class="${cls}" onclick="cycleDistCat(${i})" aria-label="Note ${i + 1}: ${txt}">${i + 1}: ${lbl}</button>`;
     }).join("");
+}
 
+function renderDistFilters() {
+    renderDistCatGrid();
+    const exG = document.getElementById("distExactGrid");
+    if (!exG) return;
     exG.innerHTML = distExact.map((v, i) => `
         <div class="mini-exact">
             <label for="dex-${i}">${i + 1} genau</label>
-            <input type="number" id="dex-${i}" min="0" max="60" step="1" value="${v ?? ""}" oninput="setDistExact(${i}, this.value)">
+            <input type="number" id="dex-${i}" min="0" max="60" step="1" value="${v ?? ""}" onfocus="this.select()" oninput="setDistExact(${i}, this.value)">
         </div>
     `).join("");
 }
@@ -2470,7 +3064,7 @@ function setDistExact(i, raw) {
     }
     if (distExact[i] > 0 && distCats[i] === "none") {
         distCats[i] = "open";
-        renderDistFilters();
+        renderDistCatGrid();      // nur die Knöpfe neu zeichnen, damit das Eingabefeld den Fokus behält
     }
     runDistribution();
 }
@@ -2927,94 +3521,6 @@ function setArchive(list) {
     pushCloudState();
 }
 
-function saveFullSnapshot() {
-    const inp = document.getElementById("archiveName");
-    const title = inp.value.trim() || new Date().toLocaleDateString("de-DE");
-    const snap = {
-        id: Date.now(),
-        title,
-        subjects: JSON.parse(JSON.stringify(subjects)),
-        dist: {
-            n: document.getElementById("distN").value,
-            avg: document.getElementById("distAvg").value,
-            sigma: document.getElementById("distSigma").value,
-            known: document.getElementById("distKnown").value
-        },
-        key: {
-            maxPts: document.getElementById("keyMaxPts").value,
-            gotPts: document.getElementById("keyGotPts").value,
-            rows: JSON.parse(JSON.stringify(keyRows))
-        }
-    };
-    const list = getArchive();
-    list.unshift(snap);
-    inp.value = "";
-    setArchive(list.slice(0, 25));
-    renderArchive();
-    toast("Stand gespeichert");
-}
-
-function loadSnapshot(id) {
-    const snap = getArchive().find(x => x.id === id);
-    if (!snap) return;
-    if (!confirm("Aktuelle Fächer werden durch diesen Stand ersetzt. Fortfahren?")) return;
-
-    if (Array.isArray(snap.subjects)) {
-        subjects = normalizeSubjects(JSON.parse(JSON.stringify(snap.subjects)));
-        openSubjects.clear();
-        saveSubjects();
-        renderSubjects();
-    }
-    if (snap.dist) {
-        document.getElementById("distN").value = snap.dist.n || "";
-        document.getElementById("distAvg").value = snap.dist.avg || "";
-        document.getElementById("distSigma").value = snap.dist.sigma || "1.00";
-        document.getElementById("distKnown").value = snap.dist.known || "";
-        runDistribution();
-    }
-    if (snap.key) {
-        document.getElementById("keyMaxPts").value = snap.key.maxPts || "";
-        document.getElementById("keyGotPts").value = snap.key.gotPts || "";
-        if (Array.isArray(snap.key.rows) && snap.key.rows.length === 6) {
-            keyRows = JSON.parse(JSON.stringify(snap.key.rows));
-        }
-        renderKeyTable();
-    }
-    switchTab("subjects");
-    toast("Stand geladen");
-}
-
-function deleteSnapshot(id) {
-    if (!confirm("Gespeicherten Stand löschen?")) return;
-    setArchive(getArchive().filter(x => x.id !== id));
-    renderArchive();
-}
-
-function renderArchive() {
-    const list = getArchive();
-    const el = document.getElementById("archiveList");
-    if (!list.length) {
-        el.innerHTML = `<div class="empty-state"><p><strong>Noch nichts gespeichert</strong></p><p class="hint">Speichere oben den aktuellen Stand deiner Fächer.</p></div>`;
-        return;
-    }
-    el.innerHTML = list.map(item => {
-        const avgs = (item.subjects || []).map(s => calcSubjectAverage(s, "all")).filter(a => a !== null);
-        const avg = avgs.length ? avgs.reduce((a, b) => a + b, 0) / avgs.length : null;
-        const date = new Date(item.id).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
-        return `
-            <div class="archive-card">
-                <div class="archive-info">
-                    <strong>${esc(item.title)}</strong>
-                    <div class="hint">${date} · ${(item.subjects || []).length} Fächer${avg !== null ? " · Ø " + fmt(avg) : ""}</div>
-                </div>
-                <div class="archive-actions">
-                    <button type="button" class="btn btn-primary btn-sm" onclick="loadSnapshot(${item.id})">Laden</button>
-                    <button type="button" class="btn btn-sm btn-danger" onclick="deleteSnapshot(${item.id})">Löschen</button>
-                </div>
-            </div>`;
-    }).join("");
-}
-
 // --- START ---
 initTheme();
 document.documentElement.setAttribute("data-vibe", vibe);
@@ -3022,6 +3528,7 @@ updateVibeBtn();
 syncAutoHalf();
 updateHalfBtns();
 updateHalfSettingsUi();
+updateAmpelUi();
 updateRoundBtn();
 document.documentElement.setAttribute("data-cols", listCols);
 updateColsBtn();
@@ -3035,5 +3542,5 @@ renderDistFilters();
 runDistribution();
 renderKeyTable();
 updateComparison();
-renderArchive();
 initAuthAndData();
+enhanceAllSelects();

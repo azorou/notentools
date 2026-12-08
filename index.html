@@ -13,7 +13,7 @@
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Rubik:wght@500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="manifest" href="manifest.json">
     <link rel="stylesheet" href="styles.css">
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
@@ -43,7 +43,7 @@
                 <label for="authPassword">Passwort <span class="label-hint">(mind. 6 Zeichen)</span></label>
                 <input type="password" id="authPassword" autocomplete="current-password" required minlength="6">
             </div>
-            <p class="hint" id="authHint" hidden>Du brauchst keine E-Mail. Merke dir dein Passwort gut, denn ohne E-Mail kann es nicht zurückgesetzt werden.</p>
+            <p class="hint lbl-row" id="authHint" hidden>Ohne E-Mail: Passwort gut merken. <button type="button" class="info-btn" data-info="Du brauchst keine E-Mail. Weil es keine E-Mail gibt, kann ein vergessenes Passwort nicht zurückgesetzt werden." aria-label="Info: Passwort" aria-expanded="false">i</button></p>
             <button type="submit" class="btn btn-primary btn-block" id="authSubmitBtn">Anmelden</button>
             <div id="authStatus" class="auth-status" role="alert" aria-live="assertive"></div>
         </form>
@@ -60,9 +60,6 @@
                 <p class="app-sub" id="userBadge">Angemeldet</p>
             </div>
         </div>
-        <button type="button" class="icon-btn" onclick="openDialog('menuDialog')" aria-label="Menü öffnen" aria-haspopup="dialog">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="12" cy="19" r="1.7"/></svg>
-        </button>
     </header>
 
     <main id="mainContent" class="main-content" tabindex="-1">
@@ -173,8 +170,7 @@
                             <button type="button" class="btn btn-sm btn-danger" onclick="applyDistPreset('reset')">Zurücksetzen</button>
                         </div>
 
-                        <span class="setting-label">Pro Note</span>
-                        <p class="hint">Tippen wechselt: ? offen → ≥1× muss vorkommen → 0× ausgeschlossen.</p>
+                        <span class="setting-label lbl-row">Pro Note <button type="button" class="info-btn" data-info="Tippen wechselt: ? offen → ≥1× muss vorkommen → 0× ausgeschlossen." aria-label="Info: Pro Note" aria-expanded="false">i</button></span>
                         <div class="grid-6" id="distCatGrid"></div>
                         <span class="setting-label" style="margin-top:12px;">Genaue Anzahl (optional)</span>
                         <div class="grid-6" id="distExactGrid"></div>
@@ -222,13 +218,13 @@
                     </table>
                 </div>
                 <div class="key-foot">
-                    <p class="hint">Mit „Fix“ bleibt eine Grenze beim Anpassen der anderen unverändert.</p>
+                    <span class="hint lbl-row">Grenzen fixieren <button type="button" class="info-btn" data-info="Mit „Fix“ bleibt eine Grenze beim Anpassen der anderen unverändert." aria-label="Info: Grenzen fixieren" aria-expanded="false">i</button></span>
                     <button type="button" class="btn btn-sm" onclick="resetKeyTable()">Standard</button>
                 </div>
             </div>
 
             <div class="card tool-panel" data-tool="compare" hidden>
-                <p class="section-desc" style="margin-top:0;">Zwei Notenreihen gegenüberstellen. Noten als Ziffern 1–6 ohne Trennzeichen eingeben.</p>
+                <p class="section-desc lbl-row" style="margin-top:0;">Zwei Notenreihen gegenüberstellen <button type="button" class="info-btn" data-info="Noten als Ziffern 1–6 ohne Trennzeichen eingeben, zum Beispiel 122334." aria-label="Info: Vergleich" aria-expanded="false">i</button></p>
                 <div class="form-grid-2">
                     <div class="field">
                         <label for="cmpA">Reihe A</label>
@@ -243,19 +239,195 @@
             </div>
         </section>
 
-        <!-- TAB 4: VERLAUF -->
-        <section id="view-archive" class="tab-view" aria-labelledby="h-archive">
+        <!-- TAB: NOTENVERLAUF -->
+        <section id="view-history" class="tab-view" aria-labelledby="h-history">
             <div class="section-head">
-                <h2 id="h-archive">Verlauf</h2>
+                <h2 id="h-history">Notenverlauf</h2>
             </div>
-            <div class="card">
-                <label for="archiveName">Aktuellen Stand speichern <span class="label-hint">(Name optional, sonst Datum)</span></label>
-                <div class="save-row">
-                    <input type="text" id="archiveName">
-                    <button type="button" class="btn btn-primary" onclick="saveFullSnapshot()">Speichern</button>
-                </div>
+            <div class="seg seg-full half-seg" role="group" aria-label="Zeitraum">
+                <button type="button" class="seg-btn active" data-half="1" aria-pressed="true" onclick="setHalf('1')">1. Halbjahr</button>
+                <button type="button" class="seg-btn" data-half="2" aria-pressed="false" onclick="setHalf('2')">2. Halbjahr</button>
+                <button type="button" class="seg-btn" data-half="all" aria-pressed="false" onclick="setHalf('all')">Ganzjahr</button>
             </div>
-            <div id="archiveList"></div>
+            <div id="historyRoot"></div>
+        </section>
+
+        <!-- TAB: ZIELNOTE -->
+        <section id="view-goal" class="tab-view" aria-labelledby="h-goal">
+            <div class="section-head">
+                <h2 id="h-goal">Zielnote-Rechner</h2>
+            </div>
+            <div id="goalRoot"></div>
+        </section>
+
+        <!-- TAB: EINSTELLUNGEN -->
+        <section id="view-settings" class="tab-view" aria-labelledby="h-settings">
+            <div class="section-head">
+                <h2 id="h-settings">Einstellungen</h2>
+            </div>
+
+            <div class="set-grid">
+                <section class="set-card" aria-labelledby="set-look">
+                    <h3 class="set-title" id="set-look">Darstellung</h3>
+
+                    <div class="set-row">
+                        <div class="set-label"><span class="set-name" id="themeLabel">Design</span></div>
+                        <div class="set-control">
+                            <div class="seg" role="group" aria-labelledby="themeLabel">
+                                <button type="button" class="seg-btn" data-theme-opt="auto" aria-pressed="true" onclick="setTheme('auto')">Auto</button>
+                                <button type="button" class="seg-btn" data-theme-opt="light" aria-pressed="false" onclick="setTheme('light')">Hell</button>
+                                <button type="button" class="seg-btn" data-theme-opt="dark" aria-pressed="false" onclick="setTheme('dark')">Dunkel</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="set-row">
+                        <div class="set-label"><span class="set-name" id="vibeLabel">Farben</span> <button type="button" class="info-btn" data-info="Lebhaft zeigt die Originalfarben. Dezent macht alle Farben ruhiger, die Grundfarben deiner Fächer bleiben gleich. Schwarz-Weiß zeigt die ganze App in Graustufen." aria-label="Info: Farben" aria-expanded="false">i</button></div>
+                        <div class="set-control">
+                            <div class="seg" role="group" aria-labelledby="vibeLabel">
+                                <button type="button" class="seg-btn active" data-vibe-opt="vivid" aria-pressed="true" onclick="setVibe('vivid')">Lebhaft</button>
+                                <button type="button" class="seg-btn" data-vibe-opt="soft" aria-pressed="false" onclick="setVibe('soft')">Dezent</button>
+                                <button type="button" class="seg-btn" data-vibe-opt="mono" aria-pressed="false" onclick="setVibe('mono')">Schwarz-Weiß</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="set-row cols-setting">
+                        <div class="set-label"><span class="set-name" id="colsLabel">Spalten</span> <button type="button" class="info-btn" data-info="Nur auf breiten Bildschirmen. Gilt für die Fächerliste und die Ergebnisse der Notenverteilung." aria-label="Info: Spalten" aria-expanded="false">i</button></div>
+                        <div class="set-control">
+                            <div class="seg" role="group" aria-labelledby="colsLabel">
+                                <button type="button" class="seg-btn" data-cols-opt="1" aria-pressed="false" onclick="setCols('1')">1 Spalte</button>
+                                <button type="button" class="seg-btn active" data-cols-opt="2" aria-pressed="true" onclick="setCols('2')">2 Spalten</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="set-row">
+                        <div class="set-label"><span class="set-name">App-Icon</span> <button type="button" class="info-btn" data-info="Das Icon ändert sich sofort in der App und im Browser-Tab. Eine installierte App übernimmt es meist von selbst beim nächsten Öffnen: Android nach bis zu etwa einem Tag, am PC eventuell nach einer Bestätigung. Beim iPhone legt Apple das Symbol beim Zum-Home-Bildschirm-Hinzufügen fest, dort hilft nur Entfernen und erneut Hinzufügen." aria-label="Info: App-Icon" aria-expanded="false">i</button></div>
+                        <div class="set-control">
+                            <img id="menuIconPreview" class="menu-icon" src="icons/icon-192.png" alt="" width="40" height="40">
+                            <button type="button" class="btn btn-sm" onclick="openIconDialog()">Design wählen</button>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="set-card" aria-labelledby="set-half">
+                    <h3 class="set-title" id="set-half">Halbjahr &amp; Rundung</h3>
+
+                    <div class="set-row">
+                        <div class="set-label">
+                            <label class="checkbox-row"><input type="checkbox" id="halfAuto" onchange="setHalfAuto(this.checked)"><span class="set-name">Halbjahr automatisch bestimmen</span></label>
+                            <button type="button" class="info-btn" data-info="Neue Noten kommen anhand ihres Datums ins richtige Halbjahr, und die Ansicht wechselt von selbst, sobald das neue Halbjahr beginnt." aria-label="Info: Halbjahr automatisch" aria-expanded="false">i</button>
+                        </div>
+                    </div>
+
+                    <div class="set-row">
+                        <div class="set-label"><label class="set-name" for="halfMode">2. Halbjahr beginnt</label> <button type="button" class="info-btn" data-info="Bayern: Der Zwischenbericht ist am Freitag der zweiten vollen Schulwoche im Februar, das neue Halbjahr beginnt in der Woche danach. Die Faschingsferien zählen nicht als Schulwoche. Die Wochenzahl kannst du ändern, oder du nimmst ein festes Datum." aria-label="Info: Beginn des 2. Halbjahrs" aria-expanded="false">i</button></div>
+                        <div class="set-control">
+                            <select id="halfMode" onchange="setHalfMode(this.value)">
+                                <option value="feb">Nach den Schulwochen im Februar</option>
+                                <option value="fixed">An einem festen Datum</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="set-row" id="halfWeeksWrap">
+                        <div class="set-label"><label class="set-name" for="halfWeeks">Zwischenbericht am Freitag der</label></div>
+                        <div class="set-control">
+                            <select id="halfWeeks" onchange="setHalfWeeks(this.value)">
+                                <option value="1">1. vollen Schulwoche</option>
+                                <option value="2">2. vollen Schulwoche</option>
+                                <option value="3">3. vollen Schulwoche</option>
+                                <option value="4">4. vollen Schulwoche</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="set-row" id="halfFixedWrap" hidden>
+                        <div class="set-label"><label class="set-name" for="halfFixed">Beginn am</label> <button type="button" class="info-btn" data-info="Das Datum gilt jedes Jahr. Entscheidend sind nur Tag und Monat." aria-label="Info: Festes Datum" aria-expanded="false">i</button></div>
+                        <div class="set-control"><input type="date" id="halfFixed" onchange="setHalfFixed(this.value)"></div>
+                    </div>
+
+                    <p class="set-note" id="halfInfo"></p>
+
+                    <div class="set-row">
+                        <div class="set-label"><span class="set-name" id="roundLabel">Runden bei x,5</span> <button type="button" class="info-btn" data-info="Bestimmt, wie ein Schnitt genau bei x,5 zur Endnote wird. Gilt für die Vorrückungs-Warnung und den Zielnote-Rechner." aria-label="Info: Runden" aria-expanded="false">i</button></div>
+                        <div class="set-control">
+                            <div class="seg" role="group" aria-labelledby="roundLabel">
+                                <button type="button" class="seg-btn active" data-round-opt="up" aria-pressed="true" onclick="setRound('up')">Schlechtere Note</button>
+                                <button type="button" class="seg-btn" data-round-opt="down" aria-pressed="false" onclick="setRound('down')">Bessere Note</button>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="set-card" aria-labelledby="set-ampel">
+                    <h3 class="set-title" id="set-ampel">Vorrückungs-Warnung</h3>
+
+                    <div class="set-row">
+                        <div class="set-label">
+                            <label class="checkbox-row"><input type="checkbox" id="ampelShow" onchange="setAmpelShow(this.checked)"><span class="set-name">Warnung anzeigen</span></label>
+                            <button type="button" class="info-btn" data-info="Zeigt oben bei den Fächern einen roten Hinweis, sobald es nach deiner Regel kritisch wird. Gezählt werden die gerundeten Endnoten der Fächer ohne Kein-Vorrückungsfach im gewählten Zeitraum. Ist alles in Ordnung, erscheint nichts." aria-label="Info: Warnung" aria-expanded="false">i</button>
+                        </div>
+                    </div>
+
+                    <div class="set-row rule-row">
+                        <label class="checkbox-row"><input type="checkbox" id="ampelAOn" onchange="setAmpelA(this.checked)"><span>Ein Fach mit Endnote</span></label>
+                        <select id="ampelAGrade" aria-label="Endnote, ab der ein einzelnes Fach reicht" onchange="setAmpelAGrade(this.value)">
+                            <option value="3">3 oder schlechter</option>
+                            <option value="4">4 oder schlechter</option>
+                            <option value="5">5 oder schlechter</option>
+                            <option value="6">6</option>
+                        </select>
+                    </div>
+
+                    <div class="set-row rule-row">
+                        <label class="checkbox-row"><input type="checkbox" id="ampelBOn" onchange="setAmpelB(this.checked)"><span>Mindestens</span></label>
+                        <select id="ampelBCount" aria-label="Anzahl der Fächer" onchange="setAmpelBCount(this.value)">
+                            <option value="2">2 Fächer</option>
+                            <option value="3">3 Fächer</option>
+                            <option value="4">4 Fächer</option>
+                            <option value="5">5 Fächer</option>
+                        </select>
+                        <span>mit Endnote</span>
+                        <select id="ampelBGrade" aria-label="Endnote der Fächer" onchange="setAmpelBGrade(this.value)">
+                            <option value="4">4 oder schlechter</option>
+                            <option value="5">5 oder schlechter</option>
+                            <option value="6">6</option>
+                        </select>
+                    </div>
+                </section>
+
+                <section class="set-card" aria-labelledby="set-app">
+                    <h3 class="set-title" id="set-app">App &amp; Konto</h3>
+
+                    <div class="set-row">
+                        <div class="set-label"><span class="set-name">App installieren</span> <button type="button" class="info-btn" data-info="Installiert die App wie ein normales Programm. Beim iPhone: Teilen, dann Zum Home-Bildschirm. Der Knopf erscheint, sobald dein Browser die Installation anbietet." aria-label="Info: App installieren" aria-expanded="false">i</button></div>
+                        <div class="set-control">
+                            <button type="button" class="btn btn-sm" id="installBtn" style="display:none;">Installieren</button>
+                            <span class="hint" id="installHint">Noch nicht verfügbar</span>
+                        </div>
+                    </div>
+
+                    <div class="set-row">
+                        <div class="set-label"><span class="set-name">Angemeldet als</span></div>
+                        <div class="set-control"><strong id="menuUser">–</strong></div>
+                    </div>
+
+                    <div class="set-row">
+                        <div class="set-label"><span class="set-name">Konto</span></div>
+                        <div class="set-control"><button type="button" class="btn btn-sm btn-danger" onclick="handleLogout()">Abmelden</button></div>
+                    </div>
+                </section>
+
+                <section class="set-card set-wide" aria-labelledby="set-subs">
+                    <div class="set-card-head">
+                        <h3 class="set-title" id="set-subs">Fächer</h3>
+                        <button type="button" class="btn btn-sm" onclick="openDialog('addSubjectDialog')">+ Fach</button>
+                    </div>
+                    <div id="settingsSubjects"></div>
+                </section>
+            </div>
         </section>
     </main>
 
@@ -263,6 +435,14 @@
         <button type="button" class="nav-btn active" data-tab="subjects" aria-current="page" onclick="switchTab('subjects')">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2z"/><path d="M4 19.5A2 2 0 0 0 6 21.5h13"/></svg>
             <span>Fächer</span>
+        </button>
+        <button type="button" class="nav-btn" data-tab="history" onclick="switchTab('history')">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 19.5h17"/><path d="M5 15l4.5-5 3.5 3 5.5-7"/></svg>
+            <span>Verlauf</span>
+        </button>
+        <button type="button" class="nav-btn" data-tab="goal" onclick="switchTab('goal')">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/></svg>
+            <span>Zielnote</span>
         </button>
         <button type="button" class="nav-btn" data-tab="distribution" onclick="switchTab('distribution')">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>
@@ -272,9 +452,9 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
             <span>Werkzeuge</span>
         </button>
-        <button type="button" class="nav-btn" data-tab="archive" onclick="switchTab('archive')">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-            <span>Verlauf</span>
+        <button type="button" class="nav-btn nav-settings" data-tab="settings" aria-label="Einstellungen" onclick="switchTab('settings')">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"/></svg>
+            <span class="nav-label-full">Einstellungen</span><span class="nav-label-short">Optionen</span>
         </button>
     </nav>
 </div>
@@ -336,90 +516,6 @@
     </div>
 </dialog>
 
-<!-- DIALOG: MENÜ -->
-<dialog id="menuDialog" class="sheet" aria-labelledby="menuTitle">
-    <div class="sheet-body">
-        <div class="sheet-head">
-            <h2 id="menuTitle">Menü</h2>
-            <button type="button" class="icon-btn" onclick="closeDialog('menuDialog')" aria-label="Schließen">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-            </button>
-        </div>
-
-        <p class="hint">Angemeldet als <strong id="menuUser">–</strong></p>
-
-        <div class="menu-group">
-            <span class="setting-label" id="themeLabel">Darstellung</span>
-            <div class="seg seg-full" role="group" aria-labelledby="themeLabel">
-                <button type="button" class="seg-btn" data-theme-opt="auto" aria-pressed="true" onclick="setTheme('auto')">Auto</button>
-                <button type="button" class="seg-btn" data-theme-opt="light" aria-pressed="false" onclick="setTheme('light')">Hell</button>
-                <button type="button" class="seg-btn" data-theme-opt="dark" aria-pressed="false" onclick="setTheme('dark')">Dunkel</button>
-            </div>
-        </div>
-
-        <div class="menu-group">
-            <span class="setting-label" id="vibeLabel">Farbintensität</span>
-            <div class="seg seg-full" role="group" aria-labelledby="vibeLabel">
-                <button type="button" class="seg-btn active" data-vibe-opt="vivid" aria-pressed="true" onclick="setVibe('vivid')">Lebhaft</button>
-                <button type="button" class="seg-btn" data-vibe-opt="soft" aria-pressed="false" onclick="setVibe('soft')">Dezent</button>
-                <button type="button" class="seg-btn" data-vibe-opt="mono" aria-pressed="false" onclick="setVibe('mono')">Schwarz-Weiß</button>
-            </div>
-            <p class="hint">Die Grundfarben deiner Fächer bleiben gleich, nur die Stärke ändert sich. Schwarz-Weiß zeigt alles in Graustufen.</p>
-        </div>
-
-        <div class="menu-group">
-            <span class="setting-label">Halbjahr</span>
-            <label class="checkbox-row"><input type="checkbox" id="halfAuto" onchange="setHalfAuto(this.checked)"><span>Automatisch bestimmen</span></label>
-            <div class="field" style="margin-top:8px;">
-                <label for="halfMode">2. Halbjahr beginnt</label>
-                <select id="halfMode" onchange="setHalfMode(this.value)">
-                    <option value="fasching">Nach den Faschingsferien</option>
-                    <option value="fixed">An einem festen Datum</option>
-                </select>
-            </div>
-            <div class="field" id="halfFixedWrap" hidden>
-                <label for="halfFixed">Datum (gilt jedes Jahr)</label>
-                <input type="date" id="halfFixed" onchange="setHalfFixed(this.value)">
-            </div>
-            <p class="hint" id="halfInfo"></p>
-        </div>
-
-        <div class="menu-group">
-            <span class="setting-label" id="roundLabel">Runden bei x,5</span>
-            <div class="seg seg-full" role="group" aria-labelledby="roundLabel">
-                <button type="button" class="seg-btn active" data-round-opt="up" aria-pressed="true" onclick="setRound('up')">Zur schlechteren Note</button>
-                <button type="button" class="seg-btn" data-round-opt="down" aria-pressed="false" onclick="setRound('down')">Zur besseren Note</button>
-            </div>
-            <p class="hint">Gilt für die Endnote in der Vorrückungs-Ampel und im Zielnote-Rechner.</p>
-        </div>
-
-        <div class="menu-group cols-setting">
-            <span class="setting-label" id="colsLabel">Spalten</span>
-            <div class="seg seg-full" role="group" aria-labelledby="colsLabel">
-                <button type="button" class="seg-btn" data-cols-opt="1" aria-pressed="false" onclick="setCols('1')">1 Spalte</button>
-                <button type="button" class="seg-btn active" data-cols-opt="2" aria-pressed="true" onclick="setCols('2')">2 Spalten</button>
-            </div>
-            <p class="hint">Nur auf breiten Bildschirmen. Gilt für Fächer, Verteilung und Verlauf.</p>
-        </div>
-
-        <div class="menu-group">
-            <span class="setting-label">App-Icon</span>
-            <div class="appearance-row">
-                <img id="menuIconPreview" class="menu-icon" src="icons/icon-192.png" alt="" width="44" height="44">
-                <button type="button" class="btn btn-sm" onclick="openIconDialog()">Design wählen</button>
-            </div>
-        </div>
-
-        <div class="menu-group">
-            <span class="setting-label">App</span>
-            <button type="button" class="btn btn-block" id="installBtn" style="display:none;">App installieren</button>
-            <p class="hint">iPhone/iPad: Teilen → „Zum Home-Bildschirm“.</p>
-        </div>
-
-        <button type="button" class="btn btn-danger btn-block" onclick="handleLogout()">Abmelden</button>
-    </div>
-</dialog>
-
 <!-- DIALOG: NOTE BEARBEITEN -->
 <dialog id="gradeDialog" class="sheet" aria-labelledby="gradeTitle">
     <div class="sheet-body">
@@ -459,13 +555,12 @@
 <dialog id="iconDialog" class="sheet" aria-labelledby="iconTitle">
     <div class="sheet-body">
         <div class="sheet-head">
-            <h2 id="iconTitle">App-Icon</h2>
+            <h2 id="iconTitle" class="lbl-row">App-Icon <button type="button" class="info-btn" data-info="Das Icon ändert sich sofort in der App und im Browser-Tab. Eine installierte App übernimmt es meist von selbst beim nächsten Öffnen. Beim iPhone legt Apple das Symbol beim Hinzufügen zum Home-Bildschirm fest." aria-label="Info: App-Icon" aria-expanded="false">i</button></h2>
             <button type="button" class="icon-btn" onclick="closeDialog('iconDialog')" aria-label="Schließen">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
             </button>
         </div>
         <div id="iconBody"></div>
-        <p class="hint" style="margin-top:14px;">Das Icon ändert sich sofort in der App und im Browser-Tab. Eine installierte App übernimmt es meist von selbst beim nächsten Öffnen: Android nach bis zu etwa einem Tag, Windows (Chrome/Edge) eventuell nach einer Bestätigung. Beim iPhone legt Apple das Symbol beim „Zum Home-Bildschirm“ fest, dort hilft nur Entfernen und erneut Hinzufügen.</p>
     </div>
 </dialog>
 
@@ -486,6 +581,7 @@
     </div>
 </dialog>
 
+<div id="infoPop" class="info-pop" role="tooltip" popover="manual"></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script src="app.js"></script>

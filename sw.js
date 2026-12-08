@@ -1,5 +1,5 @@
 const PREFIX = "notenapp-";
-const VERSION = PREFIX + "v11";
+const VERSION = PREFIX + "v12";
 const STATIC_CACHE = `${VERSION}-static`;
 const RUNTIME_CACHE = `${VERSION}-runtime`;
 const ASSETS = [
